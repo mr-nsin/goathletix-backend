@@ -217,3 +217,5 @@ built yet and should be scoped together when the organiser dashboard begins.
 | Wide event banner | Optional `banner_url` shown under the title (sample data only) | Banner upload with crop guidance | section 6.2 |
 | Route map and course info | Shows the organiser's `course_map_url` if it is an image, otherwise a link button | Upload route image or paste a map link; optional route notes (needs a new column) | Event page, Course section |
 | Filter options per sport | Distance pills plus "Available now", "Timed only", sort, age and gender | Per-sport filter config in the sports table, shown only when a filter has two or more values | Design notes in the 2026-11-08 session |
+
+> 2026-12-01: role dashboards, navigation and the per-item remaining work are tracked in [[04 Delivery/Remaining work by role|Remaining work by role]].

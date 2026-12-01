@@ -8,6 +8,8 @@ tags: [delivery, tasks]
 
 Tasks must use [[99 Templates/Task|the task template]] and be atomic enough for one focused worktree.
 
+**Full remaining-work list by role and area: [[04 Delivery/Remaining work by role|Remaining work by role]]** (owner decisions, foundations, main-page links, participant, organiser, seller, coach, admin, build order).
+
 Reference: [[04 Delivery/Issue register|Issue register]] catalogues all 44 open issues (6 blockers)
 with GA cross-references. [[01 Product/Feature status and gaps|Feature status and gaps]] holds the
 PRD-vs-code comparison (13 P0 features: 0 built, 6 partial, 7 not built).
