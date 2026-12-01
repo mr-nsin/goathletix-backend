@@ -24,6 +24,9 @@ PRD-vs-code comparison (13 P0 features: 0 built, 6 partial, 7 not built).
 - [ ] [[04 Delivery/GA-019-multiday-date-cutover|GA-019 Multi-day date cutover]] — **in-review, uncommitted.** Migration applied; API/DTO/seed/generators/frontend all cut over; `/events` serving 10,100 live rows. Root cause of the long-standing 500 was TLS interception, now fixed. Multi-day rendering unverified (no multi-day rows exist)
 - [ ] [[04 Delivery/GA-017-searchbar-airbnb-parity|GA-017 Airbnb parity for the hero search bar]] — in-review, uncommitted. Animations unverified (pane does not composite); needs a human browser check
 
+- [ ] [[04 Delivery/GA-069-organiser-dashboard-m15-fixes|GA-069 Organiser dashboard: own chrome, event page, create form, M15 fixes]] — **in progress, first slice shipped** (frontend `324f1cc`, 2026-11-24). Demo data only. Next: event edit, ticket editor, form builder, check-in; apply migration 0027 and wire real data
+- [ ] GA-067 role dashboards and onboarding wizards (demo layer) and GA-068 partner landing pages — landed on `feat/implement-main-page-mockup`; wizards rated "not good" by the owner, rework pending. Seller, coach and academy dashboards not yet on standalone chrome
+
 ## Blocked
 
 - [ ] —

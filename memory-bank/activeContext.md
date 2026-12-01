@@ -1,6 +1,6 @@
 # Active Context: GoAthletix
 
-**Last reconciled: 2026-11-05.** This file is the session entry point — read it first, before reading
+**Last reconciled: 2026-11-30.** This file is the session entry point — read it first, before reading
 code. It is deliberately short. Keep it that way: it is loaded every session, so every line costs
 context. Detail belongs in the linked notes, not here.
 
@@ -59,6 +59,28 @@ content, past-year photos and per-category course-map image URLs.
   First two trial runs (GA-056, GA-058, GA-059) all landed cleanly with correct judgement calls.
 - `.claude/` lives in both the workspace root (live for the current cwd) and `goathletix-backend/.claude/`
   (committed, portable). Hook paths are relative so both work.
+
+## Role dashboards and partner sites (2026-11-30)
+
+**Direction (ADR-010):** participant, organiser, seller and coach/academy each have a separate account, sign-in, onboarding
+and dashboard. No role switcher, no sideways links. Everything runs on the **localStorage demo layer** (`ga.demo.v1`,
+`lib/demo/store.ts`); no real roles, KYC or events API yet. Frontend branch `feat/implement-main-page-mockup`, HEAD `324f1cc`
+plus pulled landing work (`f17bd5f`); backend HEAD `88f9b26`.
+
+- **Organiser workspace (GA-069, shipped 2026-11-24):** `/organiser` and `/become/organiser` run on their own chrome
+  (`components/organiser-dash/DashHeader.tsx`); `SiteChrome` STANDALONE hides the runner header, bar and footer for
+  `/organisers /academies /sellers /organiser /become/organiser`. Home = attention list + next event + sales.
+  `/organiser/events/[id]` has tabs (Overview, Registrations, Tickets read-only; Check-in and Settings are placeholders).
+  `/organiser/events/new` is a real single-page form (draft or publish, multi-day dates, ticket categories) saving to the
+  demo store only. Pages that show invented numbers carry a "Sample data" tag.
+- **Not yet in the organiser dashboard:** event edit, ticket editor, form builder, check-in PWA, bibs, kit, exports, team
+  invites, audit log, promo codes, email, medical flags (roadmap M1-M14 in `05 Research/reports/Organiser dashboard
+  improvements.md`). No "Sportifi" organiser product could be found; reference products were Let's Do This, Race Roster,
+  RunSignup, Posh.
+- **Seller, coach and academy dashboards** still use the shared portal and the runner header; their `/become/*` pages are the
+  shared wizard. GA-067 onboarding wizards were rated "not good" by the owner; specifics never given. Clubs as a fourth
+  role and one-email-many-accounts are open decisions.
+- **Backend registrations** module exists (commit `144297a`); migration `20261112000027_registrations.sql` is **not applied**.
 
 ## Event page truth (post GA-059)
 
@@ -185,4 +207,4 @@ this file must stay short enough to read every session. Append historical narrat
 
 <!-- 2026-11-15: sign-in dialog now on shadcn Dialog/Tabs/Input OTP; popup 1000x700 fixed; see GA-066 handoff update. Frontend changes uncommitted. -->
 
-<!-- GA-067 (2026-11-16): demo sign-in + /become/{organiser,seller,coach} wizards + /organiser /seller /coach dashboards + /account, localStorage only (ga.demo.v1). Same-domain routes by decision; real user_roles/KYC not built. Frontend commit 39ab341, not pushed. -->
+<!-- GA-067 (2026-11-16): demo sign-in + /become/* wizards + role dashboards + /account, localStorage only. Routing and chrome superseded by the section above. -->
