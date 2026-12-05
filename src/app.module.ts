@@ -8,6 +8,7 @@ import { EventsModule } from './events/events.module';
 import { TaxonomyModule } from './taxonomy/taxonomy.module';
 import { AuthModule } from './auth/auth.module';
 import { RegistrationsModule } from './registrations/registrations.module';
+import { OrganiserModule } from './organiser/organiser.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { RegistrationsModule } from './registrations/registrations.module';
     TaxonomyModule,
     AuthModule,
     RegistrationsModule,
+    OrganiserModule,
   ],
   controllers: [AppController],
   providers: [AppService],
