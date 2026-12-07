@@ -37,7 +37,7 @@ These block or reshape the work below. Nothing here needs code.
 | D9 | Supabase sign-in setup: URL and anon key in `.env.local`, redirect URLs, providers, SMS | Sign-in is built but not live | F-01 |
 | D10 | Coach trainings model (ADR-008 proposed) | Decides the training and batch tables | C-03 |
 | D11 | Was the service-role key rotated (GA-001)? | Plaintext copy in `.claude/settings.local.json` | security |
-| D12 | Share the "Sportifi Events" link or screenshots | I could not find that product; the organiser design uses Let's Do This, Race Roster, RunSignup, Posh instead | O-* |
+| D12 | ~~Sportifi link~~ | Found: Sportifi India, see section 4b | done |
 
 ---
 
@@ -132,6 +132,34 @@ Reference: `05 Research/reports/Organiser dashboard improvements.md` for the M1-
 | O-21 | Global Registrations page | Sample | Cross-event table with the same tools as O-11 | O-11 | M |
 | O-22 | Quality | Phone widths of the new pages unchecked; filters not in URL | Check at 375px; keyboard and screen reader pass; URL filters | none | S |
 | O-23 | Later list | Per research note | Sponsorships, volunteer management, split payments, white-label registration page, API and webhooks, analytics export, multi-event series | many | XL |
+
+---
+
+
+## 4b. Competitor check: Sportifi India (sportifiindia.com), 2026-12-07
+
+Read from their public pages (`/for-organizers`, `/features`) in Chrome; the logged-in dashboard is not public and was not opened.
+Sportifi positions itself as a "race-day OS" for Indian running events. Our target is parity plus the items marked **More**.
+
+| Sportifi capability | In our plan | Ours today | Our extra (**More**) |
+|---|---|---|---|
+| Real-time dashboard: revenue, headcount, category fill, gender, age and city splits | O-04, O-08 | Sample charts only | Attention list, next-event countdown, setup checklist, forecast vs capacity |
+| Custom registration forms, waves, waitlists, per-category caps, team registration | O-09, O-10 | Not built | Sport presets, conditional questions, runner preview |
+| Coupons and promos: percent, flat, capped, per-category, corporate bulk | O-09 | Not built | Campaign ROI per code |
+| Corporate bulk-buy links | **new O-24** | Not planned | Company portal with seat allocation |
+| Affiliates and referrals: QR codes, magic links, commission auto-tracking, payouts, leaderboard | **new O-25** | Not planned | Club and coach referral partners tied to our directory |
+| Razorpay payments, GST invoices, T+2 settlements, rule-based refund windows, one-click refund | O-19, F-07 | Not built | Fee preview before publishing |
+| BIB expo and kit collection mobile app with photo evidence | O-12, O-13 | Not built | Offline mode, volunteer roles |
+| Timing: RFID and BIB splits into the dashboard | **new O-26** | Not planned | Results feed to the public Results page (N-03) |
+| Auto e-certificates with photo and timing | O-14 | Not built | Shareable social card |
+| WhatsApp, SMS, email broadcasts by segment, scheduled and templated | O-16 | Not built | Delivery and open tracking |
+| UTM attribution, campaign short links `/r/{code}`, campaign ROI | **new O-27** | Not planned | Traffic from our Explore and city pages shown per event |
+| Audit log, suspicious-login alerts, two-factor, role permissions | O-17 | Not built | Per-event team roles |
+| Import from Townscript or CSV | **new O-28** | Not planned | Map columns, preview before import |
+| White-label event page (own logo and colours) | **new O-29** | Not planned | Theme presets |
+| First 100 registrations free, onboarded in 24 hours | pricing decision | n/a | D13 below |
+
+New owner decision: **D13** pricing and platform fee model (Sportifi: first 100 registrations fee-free, zero take on refunds).
 
 ---
 

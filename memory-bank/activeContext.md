@@ -73,6 +73,7 @@ plus pulled landing work (`f17bd5f`); backend HEAD `88f9b26`.
   `/organiser/events/[id]` has tabs (Overview, Registrations, Tickets read-only; Check-in and Settings are placeholders).
   `/organiser/events/new` is a real single-page form (draft or publish, multi-day dates, ticket categories) saving to the
   demo store only. Pages that show invented numbers carry a "Sample data" tag.
+- **Onboarding (2026-12-07):** wizard shows a progress bar and an icon heading per step (no capsule row); submit goes to `/organiser` with a welcome panel (create first event or skip); `/organiser/events/new?guided=1` is a stepped form. Home has gender, age and city splits (sample). Sportifi India comparison: `04 Delivery/Remaining work by role.md` §4b.
 - **Not yet in the organiser dashboard:** event edit, ticket editor, form builder, check-in PWA, bibs, kit, exports, team
   invites, audit log, promo codes, email, medical flags (roadmap M1-M14 in `05 Research/reports/Organiser dashboard
   improvements.md`). No "Sportifi" organiser product could be found; reference products were Let's Do This, Race Roster,

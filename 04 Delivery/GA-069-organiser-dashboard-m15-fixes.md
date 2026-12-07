@@ -42,3 +42,11 @@ Clickable rows and an event workspace (M2), real create-event form (M3), filter 
 - New create-event form (draft or publish, multi-day dates, ticket categories). Saves to the demo store only; no backend API yet.
 - Verification: eslint and `tsc --noEmit` clean; form create flow exercised in headless Edge at 1440px. Not run: phone width, e2e tests.
 - Not done: event editing, ticket editor, form builder, check-in, exports, seller and academy dashboards.
+
+## Addendum 2026-12-07: onboarding and Home
+
+- Wizard: removed the numbered step capsules (long titles were cut off); now "Step n of m" plus a progress bar, and each step opens with an icon tile, heading and blurb. Fixed the missing option cards: `stage.css` had a global `.rd-card` rule (absolute positioning) leaking into the wizard; renamed to `.pl-card` (also `partner-landing/Creative.tsx`).
+- After submitting the application the user lands on `/organiser`; the Home shows a welcome panel (Create my first event / Skip to dashboard). Dismissal is stored in `localStorage` key `ga.organiser.welcome.dismissed`.
+- `/organiser/events/new?guided=1` shows the create-event form one section at a time (About, When, Where, Tickets, Contact) with per-step validation; without the flag it stays one page.
+- Home gained gender, age-band and top-city splits (sample data, counted from the sample registrations). Sportifi India (sportifiindia.com) was compared; see `04 Delivery/Remaining work by role.md` section 4b.
+- Verification: eslint and `tsc --noEmit` clean; wizard, welcome panel, guided form and Home checked in headless Edge at 1440px. Not run: phone widths for the new pieces, e2e tests.
