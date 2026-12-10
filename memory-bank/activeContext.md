@@ -212,3 +212,13 @@ this file must stay short enough to read every session. Append historical narrat
 <!-- 2026-11-15: sign-in dialog now on shadcn Dialog/Tabs/Input OTP; popup 1000x700 fixed; see GA-066 handoff update. Frontend changes uncommitted. -->
 
 <!-- GA-067 (2026-11-16): demo sign-in + /become/* wizards + role dashboards + /account, localStorage only. Routing and chrome superseded by the section above. -->
+
+## 2026-12-10 frontend UI pass (committed e0b5f64 on `goathletix-frontend` branch `feat/implement-main-page-mockup`)
+- Auth: runner `/signin`, `/signup` and organiser `/organisers/sign-in` are two separate cards (animated panel left, form right), centred to page width, fixed card height. Organiser sign-up ends on a "You are in" choice: guided event form or dashboard.
+- Wizards: organiser/coach sports use `SportMultiSelect` (field kind `sports`); "events organised so far" and "per year" are optional.
+- Create-event form (`components/portal/EventForm.tsx`) is 7 sections (About, When, Where, Tickets, Participants, Contact, Policies), modelled on Sportifi's form. A free event needs no KYC; a paid event shows a KYC notice (GA-070). Visibility public / unlisted / private.
+- Info/legal pages exist (`/about /contact /help /terms /privacy /refunds /grievance`) and all footers link to them. Policy pages are marked Draft: company name, support channels and Grievance Officer details are still owner facts.
+- Device rule: root `CLAUDE.md` section 12 (not in either repo) plus `npm run audit:viewports`. Last audit (375/768/1440, 37 pages): 0 overflow; tiny tap targets down 15 to a few on `/organiser/events/new` inputs.
+- Phone search bar (`MegaSearchBar`) is now a 2x2 grid. **Open:** its popovers are wider than the screen on phones (418/402/462/778px); focus is lost after deleting a ticket row in EventForm; the hidden auth panel still animates below 1000px.
+- Dev-server gotcha: Turbopack served stale CSS and crashed under leaked headless Edge. Clear `frontend/.next` and restart via `preview_start`. Kill only your own headless browsers (match their temp profile dir), never all `msedge`.
+- Not done: media/SEO/survey/referral sections of the event form; Canva artwork (connector not authorised); `/` and `/sports/*` phone checks in dark mode and tablet.
