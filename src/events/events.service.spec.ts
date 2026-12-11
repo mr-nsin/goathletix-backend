@@ -1215,3 +1215,62 @@ describe('EventsService.findDetails form_fields (GA-065)', () => {
     expect(data.form_fields).toEqual([]);
   });
 });
+
+describe('EventsService.findAll page past the end', () => {
+  function make(
+    rangeResults: { data: unknown[]; count: number | null; error: unknown }[],
+  ) {
+    const { client, eventsBuilder } = buildFakeSupabase();
+    const queue = [...rangeResults];
+    eventsBuilder.range = (...args: unknown[]) => {
+      eventsBuilder.calls.push({ method: 'range', args });
+      return Promise.resolve(queue.shift()) as never;
+    };
+    const service = new EventsService({ client });
+    return { service, eventsBuilder };
+  }
+
+  const outOfRange = {
+    data: null as never,
+    count: null,
+    error: { code: 'PGRST103', message: 'Requested range not satisfiable' },
+  };
+
+  it('returns an empty page with correct meta on PGRST103', async () => {
+    const { service, eventsBuilder } = make([
+      outOfRange,
+      { data: [{ id: 'x' }], count: 25, error: null },
+    ]);
+
+    await expect(service.findAll({ page: 999, limit: 10 })).resolves.toEqual({
+      data: [],
+      meta: { total: 25, page: 999, limit: 10, totalPages: 3 },
+    });
+    const ranges = eventsBuilder.calls.filter((c) => c.method === 'range');
+    expect(ranges.map((c) => c.args)).toEqual([
+      [9980, 9989],
+      [0, 0],
+    ]);
+  });
+
+  it('still raises InternalServerErrorException for other errors', async () => {
+    const { service } = make([
+      { data: [], count: null, error: { code: '42703', message: 'boom' } },
+    ]);
+
+    await expect(service.findAll({})).rejects.toBeInstanceOf(
+      InternalServerErrorException,
+    );
+  });
+
+  it('raises when the count probe itself fails', async () => {
+    const { service } = make([
+      outOfRange,
+      { data: [], count: null, error: { code: '42703', message: 'boom' } },
+    ]);
+
+    await expect(service.findAll({ page: 5 })).rejects.toBeInstanceOf(
+      InternalServerErrorException,
+    );
+  });
+});

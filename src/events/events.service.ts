@@ -270,6 +270,11 @@ const UUID_REGEX =
 /** PostgREST / Postgres codes for "this relation does not exist". */
 const MISSING_TABLE_CODES = new Set(['PGRST205', '42P01']);
 
+/** PostgREST "Requested range not satisfiable" (HTTP 416): the offset is past the last row. */
+export function isRangeNotSatisfiable(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'PGRST103';
+}
+
 export interface PriceTier {
   id: string;
   label: string;
@@ -727,9 +732,21 @@ export class EventsService {
         .gte('end_date', window.start);
     }
 
-    const { data, count, error } = await builder
-      .order('start_date', { ascending: true })
-      .range(from, to);
+    const ordered = builder.order('start_date', { ascending: true });
+    let { data, count, error } = await ordered.range(from, to);
+
+    // A page past the last row makes PostgREST answer 416 / PGRST103 and drop the count. That is
+    // not a failure: re-ask for a single row to recover the total, then return an empty page.
+    if (error && isRangeNotSatisfiable(error)) {
+      const probe = await ordered.range(0, 0);
+      if (probe.error) {
+        this.logSupabaseError('findAll', probe.error);
+        throw new InternalServerErrorException('Failed to fetch events');
+      }
+      data = [];
+      count = probe.count;
+      error = null;
+    }
 
     if (error) {
       this.logSupabaseError('findAll', error);
