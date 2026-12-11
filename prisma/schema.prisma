@@ -132,6 +132,14 @@ model Organizer {
   coupons       Coupon[]
   payouts       OrganizerPayout[]
   broadcasts    OrganizerBroadcast[]
+  // Migrations 0030-0039 (GA-071).
+  bankAccounts         OrganizerBankAccount[]
+  details              OrganizerDetails?
+  waivers              Waiver[]
+  certificateTemplates CertificateTemplate[]
+  notificationLogs     NotificationLog[]
+  messageOptOuts       MessageOptOut[]
+  auditLogs            OrganizerAuditLog[]
 
   @@map("organizers")
 }
@@ -329,6 +337,27 @@ model Event {
   productClicks      ProductClick[]
   contextOrders      CheckoutOrder[]
   contextOrderItems  OrderItem[]
+
+  // Migration 0031: SEO and links. CHECKs: char_length(seo_title) <= 70; char_length(seo_description) <= 200; meta_pixel_id ~ '^[0-9]{5,20}$'.
+  seoTitle       String?  @map("seo_title")
+  seoDescription String?  @map("seo_description")
+  seoKeywords    String?  @map("seo_keywords")
+  noindex        Boolean  @default(false)
+  metaPixelId    String?  @map("meta_pixel_id")
+  newsUrl        String?  @map("news_url")
+
+  // Migrations 0031-0039 (GA-071) back-relations.
+  settings                  EventSettings?
+  feeItems                  EventFeeItem[]
+  customTabs                EventCustomTab[]
+  surveys                   EventSurvey[]
+  divisions                 EventDivision[]
+  waiverEvents              WaiverEvent[]
+  certificateTemplateEvents CertificateTemplateEvent[]
+  ticketDesign              EventTicketDesign?
+  numberScheme              EventNumberScheme?
+  cancellations             RegistrationCancellation[]
+  changeRequests            RegistrationChangeRequest[]
 
   // Indexes that exist in SQL but cannot be expressed here: idx_events_featured (partial, 0014),
   // idx_events_certified (partial, 0014), idx_events_results_published (partial, 0016),
@@ -1318,6 +1347,7 @@ enum NotificationChannel {
   email
   push
   whatsapp
+  sms // migration 0034
 
   @@map("notification_channel")
 }
@@ -1934,6 +1964,12 @@ model CheckoutOrder {
   cancelledAt     DateTime?   @map("cancelled_at") @db.Timestamptz(6)
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  // Migration 0033. CHECKs: source IN ('online','manual','import','api'); payment_mode IN ('online','cash','bank_transfer','upi_direct','complimentary').
+  // Migration 0027 columns (buyer_name, buyer_email, idempotency_key, ...) and the nullable user_id are not mirrored yet, see the gap-analysis note.
+  source          String      @default("online")
+  paymentMode     String?     @map("payment_mode")
+  offlineNote     String?     @map("offline_note")
+  createdBy       String?     @map("created_by") @db.Uuid
 
   sellerOrders      SellerOrder[]
   payments          Payment[]
@@ -2086,7 +2122,7 @@ model Coupon {
   minOrderInr       Int                @default(0) @map("min_order_inr")
   maxDiscountInr    Int?               @map("max_discount_inr")
   usageLimit        Int?               @map("usage_limit")
-  perUserLimit      Int                @default(1) @map("per_user_limit")
+  perUserLimit      Int?               @default(1) @map("per_user_limit") // 0032: nullable, NULL = unlimited per buyer
   usedCount         Int                @default(0) @map("used_count")
   startsAt          DateTime?          @map("starts_at") @db.Timestamptz(6)
   endsAt            DateTime?          @map("ends_at") @db.Timestamptz(6)
@@ -2100,6 +2136,16 @@ model Coupon {
   unlocksCategoryId String?            @map("unlocks_category_id") @db.Uuid
   unlocksCategory   EventCategory?     @relation(fields: [unlocksCategoryId], references: [id], onDelete: SetNull)
   redemptions       CouponRedemption[]
+  // Migration 0032. CHECKs: char_length(description) <= 200; coupons_event_needs_organizer (event_id IS NULL OR organizer_id IS NOT NULL).
+  // guard_coupon_scope_trg keeps event_id and unlocks_category_id inside the coupon's organiser.
+  // Code uniqueness (0040, replaces the platform-wide coupons_code_key): unique per organiser, per seller, and among platform-wide coupons,
+  // all on upper(code), as three PARTIAL expression indexes (coupons_code_per_organizer, coupons_code_per_seller, coupons_code_platform).
+  // Prisma cannot express those, and a Prisma @@unique([organizerId, code]) would claim a plain index that does not exist (upsert would fail),
+  // so none is declared. Store codes upper-cased, and look a code up with resolve_coupon(event, code), never by code alone.
+  description       String?
+  autoApply         Boolean            @default(false) @map("auto_apply")
+  createdBy         String?            @map("created_by") @db.Uuid
+  categories        CouponCategory[]
 
   @@map("coupons")
 }
@@ -2109,8 +2155,10 @@ model CouponRedemption {
   coupon     Coupon        @relation(fields: [couponId], references: [id], onDelete: Cascade)
   orderId    String        @map("order_id") @db.Uuid
   order      CheckoutOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  userId     String        @map("user_id") @db.Uuid
-  user       Profile       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String?       @map("user_id") @db.Uuid // 0032: nullable, guests redeem by buyer_email. CHECK: user_id IS NOT NULL OR buyer_email IS NOT NULL
+  user       Profile?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  buyerEmail String?       @map("buyer_email")
+  eventId    String?       @map("event_id") @db.Uuid
   amountInr  Int           @map("amount_inr")
   redeemedAt DateTime      @default(now()) @map("redeemed_at") @db.Timestamptz(6)
 
@@ -2207,6 +2255,17 @@ model OrganizerPrivate {
   agreementAcceptedAt DateTime? @map("agreement_accepted_at") @db.Timestamptz(6)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  // Migration 0030 (pan_last4 CHECK ~ '^[0-9A-Z]{4}$', gst_legal_name) and 0041.
+  // PAN: the plaintext `pan` above is LEGACY. ab_vault_organizer_pan_trg moves every new or changed value into Supabase Vault and stores
+  // NULL here; 0042 clears the old rows. Do not select or write `pan` or `panSecretId` from Prisma: read the PAN with the SQL function
+  // get_organizer_pan(organizer, actor, reason) (service role, audited) and write it with set_organizer_pan(organizer, pan).
+  // Browsers (anon, authenticated) have no SELECT on `pan` or `pan_secret_id` (column grants, 0041).
+  panLast4            String?   @map("pan_last4")
+  gstLegalName        String?   @map("gst_legal_name")
+  panSecretId         String?   @unique @map("pan_secret_id") @db.Uuid
+  // Full KYC approver (0041). organizer_can_receive_payouts() needs kyc_status 'verified', kyc_verified_at, this, a PAN, and a verified bank account.
+  kycReviewedBy       String?   @map("kyc_reviewed_by") @db.Uuid
+  // Migration 0029 (lite_verified_at, lite_verified_by) is not mirrored yet.
 
   @@map("organizer_private")
 }
@@ -2245,6 +2304,11 @@ model EventFormField {
   helpText   String?        @map("help_text")
   sortOrder  Int            @default(0) @map("sort_order")
   createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Migration 0038. CHECKs: semantic IN ('dob','roster'); max_items BETWEEN 2 AND 30; event_form_fields_semantic_type (dob needs
+  // field_type 'date', roster needs 'textarea' and max_items); options must be a JSON array.
+  semantic    String?
+  maxItems    Int?          @map("max_items") @db.SmallInt
+  isSensitive Boolean       @default(false) @map("is_sensitive")
 
   @@unique([eventId, fieldKey])
   @@map("event_form_fields")
@@ -2336,6 +2400,13 @@ model Ticket {
   guardianPhone       String?         @map("guardian_phone")
   guardianRelation    String?         @map("guardian_relation")
   documents           Json            @default("{}")
+  // Migration 0033. CHECK: team_size BETWEEN 1 AND 50. Migration 0027 columns (participant_id, ticket_number, qr_payload, qr_svg) are not mirrored yet.
+  divisionId          String?         @map("division_id") @db.Uuid
+  division            EventDivision?  @relation(fields: [divisionId], references: [id], onDelete: SetNull)
+  teamSize            Int?            @map("team_size") @db.SmallInt
+  rosterMembers       TicketRosterMember[]
+  cancellations       RegistrationCancellation[]
+  changeRequests      RegistrationChangeRequest[]
 
   payoutItem OrganizerPayoutItem?
 
@@ -2479,6 +2550,10 @@ model OrganizerBroadcast {
   creator        Profile?            @relation(fields: [createdBy], references: [id], onDelete: SetNull)
   createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime            @default(now()) @map("updated_at") @db.Timestamptz(6)
+  // Migration 0035. guard_broadcast_status_trg stops non-staff sessions setting sending/sent/failed or the counts.
+  skippedCount   Int?                @map("skipped_count")
+  cancelledAt    DateTime?           @map("cancelled_at") @db.Timestamptz(6)
+  error          String?
 
   @@map("organizer_broadcasts")
 }
@@ -2714,4 +2789,497 @@ model CenterReview {
   @@unique([trainingCenterId, userId], map: "center_reviews_center_user_key")
   @@unique([clubId, userId], map: "center_reviews_club_user_key")
   @@map("center_reviews")
+}
+
+// ---------------------------------------------------------------------------
+// Organiser feature parity, GA-071 — migrations 0030 to 0039 (20261211000030 to 20261211000039).
+// NOT APPLIED to the live database from the repository. RLS (SQL only) is enabled on every table below: organiser-owned rows are
+// restricted to is_organizer_admin() / is_event_organizer_admin(); writes that must be trustworthy (signatures, logs, cancellations)
+// come from the backend with the service role. Foreign keys to models that are not mirrored yet (participants, profiles, refunds,
+// organizer_broadcasts) are plain uuid columns here, with the FK in SQL.
+// ---------------------------------------------------------------------------
+
+/// 0030. The full account number is never stored (account_last4 + provider_account_ref only). CHECKs: ifsc ~ '^[A-Z]{4}0[A-Z0-9]{6}$';
+/// account_last4 ~ '^[0-9]{4}$'; verification_status IN ('unverified','pending','verified','failed'); provider IN
+/// ('razorpay','stripe','cashfree','manual'). SQL unique partial index organizer_bank_accounts_one_primary (organizer_id) WHERE is_primary.
+/// guard_organizer_bank_account_trg: only staff can set verification fields.
+model OrganizerBankAccount {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId        String    @map("organizer_id") @db.Uuid
+  organizer          Organizer @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  accountHolder      String    @map("account_holder")
+  bankName           String    @map("bank_name")
+  ifsc               String
+  accountLast4       String    @map("account_last4")
+  upiId              String?   @map("upi_id")
+  provider           String?
+  providerAccountRef String?   @map("provider_account_ref")
+  verificationStatus String    @default("unverified") @map("verification_status")
+  nameMatchesPan     Boolean?  @map("name_matches_pan")
+  verifiedAt         DateTime? @map("verified_at") @db.Timestamptz(6)
+  isPrimary          Boolean   @default(true) @map("is_primary")
+  createdBy          String?   @map("created_by") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([organizerId], map: "idx_organizer_bank_accounts_org")
+  @@map("organizer_bank_accounts")
+}
+
+/// 0030. CHECKs: declared_org_type IN ('individual','company','trust'); events_organised BETWEEN 0 AND 5000;
+/// events_per_year BETWEEN 1 AND 500; char_length(registration_number) BETWEEN 5 AND 30.
+model OrganizerDetails {
+  organizerId          String    @id @map("organizer_id") @db.Uuid
+  organizer            Organizer @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  declaredOrgType      String?   @map("declared_org_type")
+  eventTypes           String[]  @default([]) @map("event_types")
+  eventsOrganised      Int?      @map("events_organised")
+  eventsPerYear        Int?      @map("events_per_year")
+  registrationNumber   String?   @map("registration_number")
+  signatoryName        String?   @map("signatory_name")
+  signatoryDesignation String?   @map("signatory_designation")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("organizer_details")
+}
+
+/// 0031. One row per event; a missing row means the column defaults. CHECK: jsonb_typeof(cancellation_rules) = 'array'.
+/// cancellation_rules shape: [{"days_before": 14, "refund_pct": 100}]. RLS: follows event visibility for reads, organiser admins write.
+model EventSettings {
+  eventId                  String    @id @map("event_id") @db.Uuid
+  event                    Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  registrationOpen         Boolean   @default(true) @map("registration_open")
+  showRemaining            Boolean   @default(false) @map("show_remaining")
+  buyerDetailsOnly         Boolean   @default(false) @map("buyer_details_only")
+  applicationBased         Boolean   @default(false) @map("application_based")
+  restricted               Boolean   @default(false)
+  participantsCanEdit      Boolean   @default(true) @map("participants_can_edit")
+  editLockedAt             DateTime? @map("edit_locked_at") @db.Timestamptz(6)
+  allowTransfer            Boolean   @default(false) @map("allow_transfer")
+  allowCancellation        Boolean   @default(false) @map("allow_cancellation")
+  refundOnCancel           Boolean   @default(false) @map("refund_on_cancel")
+  cancellationRules        Json      @default("[]") @map("cancellation_rules")
+  allowOfflineRegistration Boolean   @default(true) @map("allow_offline_registration")
+  allowBulkUpload          Boolean   @default(false) @map("allow_bulk_upload")
+  allowCoupons             Boolean   @default(true) @map("allow_coupons")
+  notifyEmail              Boolean   @default(true) @map("notify_email")
+  notifySms                Boolean   @default(false) @map("notify_sms")
+  notifyWhatsapp           Boolean   @default(false) @map("notify_whatsapp")
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("event_settings")
+}
+
+/// 0031. CHECKs: kind IN ('custom_fee','addon'); char_length(btrim(name)) BETWEEN 2 AND 80; amount_inr >= 0.
+model EventFeeItem {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId    String   @map("event_id") @db.Uuid
+  event      Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  kind       String
+  name       String
+  amountInr  Int      @map("amount_inr")
+  isActive   Boolean  @default(true) @map("is_active")
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([eventId, kind, name])
+  @@index([eventId, kind, sortOrder], map: "idx_event_fee_items_event")
+  @@map("event_fee_items")
+}
+
+/// 0031. CHECKs: char_length(btrim(title)) BETWEEN 1 AND 60; char_length(body) <= 20000. Body is never trusted HTML.
+model EventCustomTab {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId   String   @map("event_id") @db.Uuid
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  title     String
+  body      String   @default("")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([eventId, sortOrder], map: "idx_event_custom_tabs_event")
+  @@map("event_custom_tabs")
+}
+
+/// 0031. CHECKs: phase IN ('pre','post'); jsonb_typeof(questions) = 'array'. RLS: organiser admins only.
+model EventSurvey {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId   String   @map("event_id") @db.Uuid
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  phase     String
+  isEnabled Boolean  @default(false) @map("is_enabled")
+  questions Json     @default("[]")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([eventId, phase])
+  @@map("event_surveys")
+}
+
+/// 0032. No rows for a coupon = it applies to every ticket type.
+model CouponCategory {
+  couponId   String @map("coupon_id") @db.Uuid
+  coupon     Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  categoryId String @map("category_id") @db.Uuid
+
+  @@id([couponId, categoryId])
+  @@index([categoryId], map: "idx_coupon_categories_category")
+  @@map("coupon_categories")
+}
+
+/// 0033. The age group, gender class or level next to the ticket type. CHECKs: gender IN ('open','female','male','mixed');
+/// min_age / max_age BETWEEN 0 AND 120; max_age >= min_age. is_minor marks entries that need a guardian clause.
+model EventDivision {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId   String   @map("event_id") @db.Uuid
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  name      String
+  gender    String   @default("open")
+  minAge    Int?     @map("min_age") @db.SmallInt
+  maxAge    Int?     @map("max_age") @db.SmallInt
+  isMinor   Boolean  @default(false) @map("is_minor")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  tickets   Ticket[]
+
+  @@unique([eventId, name])
+  @@index([eventId, sortOrder], map: "idx_event_divisions_event")
+  @@map("event_divisions")
+}
+
+/// 0033. Players on a team or doubles entry. CHECKs: role IN ('captain','player','substitute','coach','manager');
+/// char_length(jersey_number) <= 10; birth_date >= 1900-01-01. Personal data, minors included.
+model TicketRosterMember {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ticketId     String    @map("ticket_id") @db.Uuid
+  ticket       Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  fullName     String    @map("full_name")
+  role         String    @default("player")
+  jerseyNumber String?   @map("jersey_number")
+  phone        String?
+  birthDate    DateTime? @map("birth_date") @db.Date
+  sortOrder    Int       @default(0) @map("sort_order")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([ticketId, sortOrder], map: "idx_ticket_roster_ticket")
+  @@map("ticket_roster_members")
+}
+
+/// 0033. CHECKs: requested_by IN ('participant','organizer','system'); status IN ('requested','approved','rejected','completed','restored');
+/// refund_status IN ('none','pending','processed','failed','manual'). SQL unique partial index registration_cancellations_one_live on
+/// (ticket_id) WHERE status IN ('requested','approved','completed'). Written through cancel_registration() / restore_registration().
+model RegistrationCancellation {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId         String    @map("event_id") @db.Uuid
+  event           Event     @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  ticketId        String    @map("ticket_id") @db.Uuid
+  ticket          Ticket    @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  orderId         String    @map("order_id") @db.Uuid
+  requestedBy     String    @map("requested_by")
+  requestedByUser String?   @map("requested_by_user") @db.Uuid
+  status          String    @default("requested")
+  reason          String?
+  refundAmountInr Int       @default(0) @map("refund_amount_inr")
+  refundStatus    String    @default("none") @map("refund_status")
+  refundId        String?   @map("refund_id") @db.Uuid
+  refundNote      String?   @map("refund_note")
+  decidedBy       String?   @map("decided_by") @db.Uuid
+  decidedAt       DateTime? @map("decided_at") @db.Timestamptz(6)
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz(6)
+  restoredAt      DateTime? @map("restored_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([eventId, status, createdAt(sort: Desc)], map: "idx_reg_cancellations_event_status")
+  @@index([orderId], map: "idx_reg_cancellations_order")
+  @@map("registration_cancellations")
+}
+
+/// 0033. CHECKs: kind IN ('name','ticket_type','division','team','details'); status IN ('pending','approved','rejected','withdrawn').
+/// The demo kind "category" is `division` here, and "ticket" is `ticket_type`. Decided through decide_change_request().
+model RegistrationChangeRequest {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId          String    @map("event_id") @db.Uuid
+  event            Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  ticketId         String    @map("ticket_id") @db.Uuid
+  ticket           Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  participantId    String    @map("participant_id") @db.Uuid
+  kind             String
+  fromValue        String?   @map("from_value")
+  toValue          String    @map("to_value")
+  toCategoryId     String?   @map("to_category_id") @db.Uuid
+  toDivisionId     String?   @map("to_division_id") @db.Uuid
+  note             String?
+  status           String    @default("pending")
+  requestedByUser  String?   @map("requested_by_user") @db.Uuid
+  requestedByEmail String?   @map("requested_by_email")
+  decidedBy        String?   @map("decided_by") @db.Uuid
+  decidedAt        DateTime? @map("decided_at") @db.Timestamptz(6)
+  decisionNote     String?   @map("decision_note")
+  appliedAt        DateTime? @map("applied_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([eventId, status, createdAt(sort: Desc)], map: "idx_reg_change_requests_event_status")
+  @@index([ticketId], map: "idx_reg_change_requests_ticket")
+  @@index([participantId], map: "idx_reg_change_requests_participant")
+  @@map("registration_change_requests")
+}
+
+/// 0035. One row per message attempt. recipient and body are personal data; rows expire after 90 days (expires_at, purged by a job).
+/// CHECKs: kind IN ('announcement','confirmation','reminder','waiver','certificate','payment','system'); status IN
+/// ('queued','sent','delivered','failed','skipped','bounced'). SQL unique partial index notification_log_provider_ref on
+/// (provider, provider_message_id) WHERE provider_message_id IS NOT NULL.
+model NotificationLog {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId       String              @map("organizer_id") @db.Uuid
+  organizer         Organizer           @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  eventId           String?             @map("event_id") @db.Uuid
+  broadcastId       String?             @map("broadcast_id") @db.Uuid
+  ticketId          String?             @map("ticket_id") @db.Uuid
+  participantId     String?             @map("participant_id") @db.Uuid
+  channel           NotificationChannel
+  kind              String              @default("announcement")
+  recipient         String
+  subject           String?
+  body              String
+  status            String              @default("queued")
+  error             String?
+  provider          String?
+  providerMessageId String?             @map("provider_message_id")
+  attempts          Int                 @default(0) @db.SmallInt
+  sentAt            DateTime?           @map("sent_at") @db.Timestamptz(6)
+  deliveredAt       DateTime?           @map("delivered_at") @db.Timestamptz(6)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt         DateTime            @default(dbgenerated("(now() + '90 days'::interval)")) @map("expires_at") @db.Timestamptz(6)
+
+  @@index([organizerId, createdAt(sort: Desc)], map: "idx_notification_log_org_created")
+  @@index([expiresAt], map: "idx_notification_log_expiry")
+  @@map("notification_log")
+}
+
+/// 0035. organizer_id NULL = platform-wide. recipient_norm is a lower-cased email or the last 10 digits of a mobile number.
+/// SQL unique index message_opt_outs_unique on (coalesce(organizer_id, nil uuid), channel, recipient_norm) cannot be expressed here.
+model MessageOptOut {
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId   String?             @map("organizer_id") @db.Uuid
+  organizer     Organizer?          @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  channel       NotificationChannel
+  recipientNorm String              @map("recipient_norm")
+  reason        String?
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([channel, recipientNorm], map: "idx_message_opt_outs_lookup")
+  @@map("message_opt_outs")
+}
+
+/// 0036. CHECKs: char_length(btrim(name)) BETWEEN 3 AND 120; char_length(body) BETWEEN 30 AND 20000; has_minor_clause needs a guardian_body
+/// of 20+ characters. `version` is bumped by bump_waiver_version_trg when the text changes and snapshotted into waiver_versions.
+model Waiver {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId        String          @map("organizer_id") @db.Uuid
+  organizer          Organizer       @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  name               String
+  body               String
+  isRequired         Boolean         @default(true) @map("is_required")
+  hasMinorClause     Boolean         @default(false) @map("has_minor_clause")
+  guardianBody       String?         @map("guardian_body")
+  appliesToAllEvents Boolean         @default(true) @map("applies_to_all_events")
+  isActive           Boolean         @default(true) @map("is_active")
+  version            Int             @default(1)
+  createdBy          String?         @map("created_by") @db.Uuid
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @default(now()) @map("updated_at") @db.Timestamptz(6)
+  versions           WaiverVersion[]
+  events             WaiverEvent[]
+
+  @@index([organizerId, isActive], map: "idx_waivers_organizer")
+  @@map("waivers")
+}
+
+/// 0036. Immutable text history, written by snapshot_waiver_version_trg.
+model WaiverVersion {
+  waiverId     String            @map("waiver_id") @db.Uuid
+  waiver       Waiver            @relation(fields: [waiverId], references: [id], onDelete: Cascade)
+  version      Int
+  body         String
+  guardianBody String?           @map("guardian_body")
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  signatures   WaiverSignature[]
+
+  @@id([waiverId, version])
+  @@map("waiver_versions")
+}
+
+/// 0036. Which events a waiver covers when applies_to_all_events is false.
+model WaiverEvent {
+  waiverId String @map("waiver_id") @db.Uuid
+  waiver   Waiver @relation(fields: [waiverId], references: [id], onDelete: Cascade)
+  eventId  String @map("event_id") @db.Uuid
+  event    Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([waiverId, eventId])
+  @@index([eventId], map: "idx_waiver_events_event")
+  @@map("waiver_events")
+}
+
+/// 0036. Append-only (protect_waiver_signature_trg lets only staff sessions correct or erase). CHECKs: signed_as IN ('participant','guardian');
+/// method IN ('checkout','link','otp','offline'); body_sha256 ~ '^[0-9a-f]{64}$'. Personal data: signer_name, ip_address.
+model WaiverSignature {
+  id               String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  waiverId         String                   @map("waiver_id") @db.Uuid
+  waiverVersion    Int                      @map("waiver_version")
+  waiverVersionRow WaiverVersion            @relation(fields: [waiverId, waiverVersion], references: [waiverId, version], onDelete: Restrict)
+  eventId          String                   @map("event_id") @db.Uuid
+  ticketId         String                   @map("ticket_id") @db.Uuid
+  participantId    String                   @map("participant_id") @db.Uuid
+  signedAs         String                   @default("participant") @map("signed_as")
+  signerName       String                   @map("signer_name")
+  guardianRelation String?                  @map("guardian_relation")
+  method           String
+  bodySha256       String                   @map("body_sha256")
+  ipAddress        Unsupported("inet")?     @map("ip_address")
+  userAgent        String?                  @map("user_agent")
+  recordedBy       String?                  @map("recorded_by") @db.Uuid
+  signedAt         DateTime                 @default(now()) @map("signed_at") @db.Timestamptz(6)
+
+  @@unique([waiverId, waiverVersion, ticketId, signedAs])
+  @@index([eventId, waiverId], map: "idx_waiver_signatures_event")
+  @@index([ticketId], map: "idx_waiver_signatures_ticket")
+  @@map("waiver_signatures")
+}
+
+/// 0037. CHECKs: kind IN ('participation','finisher','winner'); accent ~ '^#[0-9a-fA-F]{6}$'; orientation IN ('landscape','portrait').
+/// logo_path is a private Storage path.
+model CertificateTemplate {
+  id                 String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizerId        String                      @map("organizer_id") @db.Uuid
+  organizer          Organizer                   @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  name               String
+  kind               String
+  title              String
+  body               String
+  signatoryName      String                      @map("signatory_name")
+  signatoryRole      String?                     @map("signatory_role")
+  accent             String                      @default("#2C3D8F")
+  orientation        String                      @default("landscape")
+  logoPath           String?                     @map("logo_path")
+  showTeam           Boolean                     @default(false) @map("show_team")
+  showPosition       Boolean                     @default(false) @map("show_position")
+  showResult         Boolean                     @default(false) @map("show_result")
+  resultLabel        String                      @default("Result") @map("result_label")
+  appliesToAllEvents Boolean                     @default(false) @map("applies_to_all_events")
+  isActive           Boolean                     @default(true) @map("is_active")
+  createdBy          String?                     @map("created_by") @db.Uuid
+  createdAt          DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  events             CertificateTemplateEvent[]
+  issues             CertificateIssue[]
+
+  @@index([organizerId, isActive], map: "idx_certificate_templates_org")
+  @@map("certificate_templates")
+}
+
+/// 0037.
+model CertificateTemplateEvent {
+  templateId String              @map("template_id") @db.Uuid
+  template   CertificateTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  eventId    String              @map("event_id") @db.Uuid
+  event      Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([templateId, eventId])
+  @@index([eventId], map: "idx_certificate_template_events_event")
+  @@map("certificate_template_events")
+}
+
+/// 0037. CHECKs: position > 0; status IN ('issued','revoked'). verification_code is printed on the certificate and looked up by a public check page.
+model CertificateIssue {
+  id               String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  templateId       String              @map("template_id") @db.Uuid
+  template         CertificateTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  eventId          String              @map("event_id") @db.Uuid
+  ticketId         String              @map("ticket_id") @db.Uuid
+  participantId    String              @map("participant_id") @db.Uuid
+  position         Int?                @db.SmallInt
+  resultText       String?             @map("result_text")
+  verificationCode String              @unique @default(dbgenerated("encode(gen_random_bytes(9), 'hex')")) @map("verification_code")
+  storagePath      String?             @map("storage_path")
+  status           String              @default("issued")
+  issuedBy         String?             @map("issued_by") @db.Uuid
+  issuedAt         DateTime            @default(now()) @map("issued_at") @db.Timestamptz(6)
+  emailedAt        DateTime?           @map("emailed_at") @db.Timestamptz(6)
+  revokedAt        DateTime?           @map("revoked_at") @db.Timestamptz(6)
+  revokeReason     String?             @map("revoke_reason")
+
+  @@unique([templateId, ticketId])
+  @@index([eventId, issuedAt(sort: Desc)], map: "idx_certificate_issues_event")
+  @@index([ticketId], map: "idx_certificate_issues_ticket")
+  @@map("certificate_issues")
+}
+
+/// 0037. CHECKs: theme IN ('light','dark','brand'); fields <@ {name,ticket,category,team,number,date,city,order}.
+model EventTicketDesign {
+  eventId   String   @id @map("event_id") @db.Uuid
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  accent    String   @default("#2C3D8F")
+  theme     String   @default("light")
+  logoPath  String?  @map("logo_path")
+  fields    String[] @default(["name", "ticket", "category", "team", "date", "city"])
+  showQr    Boolean  @default(true) @map("show_qr")
+  tagline   String?
+  note      String   @default("Show this pass and a photo ID at check-in.")
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("event_ticket_designs")
+}
+
+/// 0037. Participant numbers are optional (enabled defaults to false). The numbers live in tickets.bib_number.
+/// CHECKs: char_length(prefix) <= 4; pad_digits BETWEEN 0 AND 6; card_size IN ('card','large'). ranges shape:
+/// [{"division_id": "<uuid>", "start": 1, "end": 99}], validated by the API.
+model EventNumberScheme {
+  eventId      String   @id @map("event_id") @db.Uuid
+  event        Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  enabled      Boolean  @default(false)
+  prefix       String   @default("")
+  startNumber  Int      @default(1001) @map("start_number")
+  padDigits    Int      @default(0) @map("pad_digits") @db.SmallInt
+  ranges       Json     @default("[]")
+  accent       String   @default("#2C3D8F")
+  showName     Boolean  @default(true) @map("show_name")
+  showCategory Boolean  @default(true) @map("show_category")
+  showTeam     Boolean  @default(true) @map("show_team")
+  showEvent    Boolean  @default(true) @map("show_event")
+  cardSize     String   @default("card") @map("card_size")
+  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("event_number_schemes")
+}
+
+/// 0039. Append-only (protect_organizer_audit_log_trg). Never put a PAN, account number, OTP or token in `changes`.
+/// CHECKs: actor_kind IN ('user','system','api_key','staff'); action ~ '^[a-z_]+\.[a-z_]+$'; jsonb_typeof(changes) = 'object'.
+model OrganizerAuditLog {
+  id          BigInt               @id @default(autoincrement())
+  organizerId String               @map("organizer_id") @db.Uuid
+  organizer   Organizer            @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  eventId     String?              @map("event_id") @db.Uuid
+  actorUserId String?              @map("actor_user_id") @db.Uuid
+  actorKind   String               @default("user") @map("actor_kind")
+  action      String
+  entityType  String               @map("entity_type")
+  entityId    String?              @map("entity_id") @db.Uuid
+  summary     String?
+  changes     Json                 @default("{}")
+  ipAddress   Unsupported("inet")? @map("ip_address")
+  userAgent   String?              @map("user_agent")
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([organizerId, createdAt(sort: Desc)], map: "idx_organizer_audit_org_created")
+  @@index([entityType, entityId], map: "idx_organizer_audit_entity")
+  @@map("organizer_audit_log")
 }
