@@ -222,3 +222,17 @@ this file must stay short enough to read every session. Append historical narrat
 - Phone search bar (`MegaSearchBar`) is now a 2x2 grid. **Open:** its popovers are wider than the screen on phones (418/402/462/778px); focus is lost after deleting a ticket row in EventForm; the hidden auth panel still animates below 1000px.
 - Dev-server gotcha: Turbopack served stale CSS and crashed under leaked headless Edge. Clear `frontend/.next` and restart via `preview_start`. Kill only your own headless browsers (match their temp profile dir), never all `msedge`.
 - Not done: media/SEO/survey/referral sections of the event form; Canva artwork (connector not authorised); `/` and `/sports/*` phone checks in dark mode and tablet.
+
+## 2026-12-11 organiser onboarding rework (frontend, NOT committed)
+- Sportifi feature inventory written: `01 Product/Sportifi feature inventory.md` (about 35 organiser modules, per-feature status). Unread/unknown modules are marked as such.
+- Organiser onboarding is now two layers. Sign-up stays short (email code, name, type, phone, sports). The old 5-step PAN/bank wizard is replaced by a "Path to verified" checklist at `/become/organiser` (`components/wizard/VerifyChecklist.tsx`, sections in `lib/demo/wizards/organiser.ts`): identity, PAN (free-event tier); address, bank, company details if company/trust (paid tier); GST optional. Sections save one by one (`updateProfile` in the demo store); submit needs all required sections plus the terms tick. Dashboard shows a progress card.
+- Direction fixes: signed-out organiser routes now go to `/organisers/sign-in?next=…` (was the runner `/signin`); the organiser sign-in honours `next` (organiser paths only) and shows "signed in as … continue" for an existing session; runner sign-in links to organiser sign-in and back.
+- Still OPEN (owner): free events publishing without review (GA-070). The checklist copy states the proposal.
+- Demo only: PAN card photo keeps the file name; no real KYC, no penny-drop, no document upload.
+- Not done: coach and seller wizards unchanged (memory note says ask before editing); runner sign-up not reviewed in depth; backend `POST /organiser/applications` (GA-070 item 4) not started.
+- Dev-server gotcha repeated: after the working directory changed, every route 404ed and later the server exited 134; `.next` clear + `preview_start` fixed it each time.
+
+## 2026-12-11 later: free events without PAN, GA-071 started (frontend, NOT committed)
+- Owner decision: free events publish on contact details only; PAN moved to the paid tier. Draft organisers now reach the dashboard (guard change) and can publish free events; Events and Registrations are open to all organisers.
+- GA-071 (organiser feature parity with Sportifi, phases 0-6) created and on the Task board. Phase 0 and Phase 1 built: event editor extras (media, FAQ, SEO, surveys, referral reward, links), per-event settings dialog, fees and add-ons (`eventCfg` in the demo store), edit route `/organiser/events/[id]/edit`.
+- Next: Phase 2 (coupons, participants tools, cancellations, runner requests). Public event page does not yet show the new editor fields.

@@ -50,3 +50,4 @@ PRD-vs-code comparison (13 P0 features: 0 built, 6 partial, 7 not built).
 - [x] [[04 Delivery/GA-037-clubs-directions-and-card-system|GA-037 Club directions, guides on the type system]] (frontend, 2026-10-17)
 - [x] [[04 Delivery/GA-038-partners-width-and-page-flow|GA-038 Partners width, athlete strip, page flow]] (frontend, 2026-10-17)
 - [x] [[04 Delivery/GA-039-finish-line-section-with-alerts|GA-039 One finish-line section with alerts (Email or WhatsApp)]] (frontend, 2026-10-17)
+- [ ] [[04 Delivery/GA-071-organiser-feature-parity|GA-071 Organiser feature parity with Sportifi (demo layer)]] (frontend, phase 0 done, phase 1 next, 2026-12-11)

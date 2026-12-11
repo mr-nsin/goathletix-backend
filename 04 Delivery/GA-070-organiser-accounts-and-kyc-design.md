@@ -70,7 +70,7 @@ Notes on the evidence: the India Running page is its own terms of service, not t
 | Organiser action | Needs |
 |---|---|
 | Create account and a draft event | Email or phone sign-in only |
-| Publish a free event | Contact details and PAN submitted. No review wait |
+| Publish a free event | Contact details only. No PAN, no review wait. **Decided 2026-12-11** (owner; Sportifi behaves this way) |
 | Publish a paid event | KYC verified: PAN, bank proof, ID of the signatory, GSTIN if registered |
 | Receive payouts | Verified KYC and a linked provider account |
 
@@ -78,7 +78,7 @@ PAN is the common floor on every platform. GST is optional, which fits small clu
 
 ## Decisions needed from the owner
 
-- Confirm the rule above, in particular whether a free event should publish before review. This is the open "KYC wording for paid events versus the publish gate" item.
+- ~~Free event before review~~ decided 2026-12-11: free events publish on contact details alone. Open: whether a paid event may publish before KYC (as a draft with settlements held) or only after.
 - D3: can one email hold an organiser and a seller account? The function in item 1 depends on it.
 - D4: payment provider. It decides how bank details are collected.
 
