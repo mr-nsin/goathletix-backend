@@ -1,0 +1,90 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
+import {
+  AssignBibsDto,
+  CreateCouponDto,
+  OverviewQueryDto,
+  ParticipantsQueryDto,
+  UpdateCouponDto,
+  UpdateParticipantDto,
+} from './dto/ops.dto';
+import { OrganiserCouponsService } from './organiser-coupons.service';
+import { OrganiserParticipantsService } from './organiser-participants.service';
+import { OrganiserManagerGuard } from './organiser.guard';
+
+/** Day-to-day running: figures, registrants, bibs, check-in and discount codes. */
+@Controller('organiser/:organizerId')
+@UseGuards(SupabaseAuthGuard, OrganiserManagerGuard)
+export class OrganiserOpsController {
+  constructor(
+    private readonly participants: OrganiserParticipantsService,
+    private readonly coupons: OrganiserCouponsService,
+  ) {}
+
+  @Get('overview')
+  overview(
+    @Param('organizerId') organizerId: string,
+    @Query() query: OverviewQueryDto,
+  ) {
+    return this.participants.overview(organizerId, query);
+  }
+
+  @Get('participants')
+  list(
+    @Param('organizerId') organizerId: string,
+    @Query() query: ParticipantsQueryDto,
+  ) {
+    return this.participants.list(organizerId, query);
+  }
+
+  @Patch('participants/:ticketId')
+  update(
+    @Param('organizerId') organizerId: string,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body() dto: UpdateParticipantDto,
+  ) {
+    return this.participants.update(organizerId, ticketId, dto);
+  }
+
+  @Post('participants/assign-bibs')
+  @HttpCode(200)
+  assignBibs(
+    @Param('organizerId') organizerId: string,
+    @Body() dto: AssignBibsDto,
+  ) {
+    return this.participants.assignBibs(organizerId, dto);
+  }
+
+  @Get('coupons')
+  listCoupons(@Param('organizerId') organizerId: string) {
+    return this.coupons.list(organizerId);
+  }
+
+  @Post('coupons')
+  createCoupon(
+    @Param('organizerId') organizerId: string,
+    @Body() dto: CreateCouponDto,
+  ) {
+    return this.coupons.create(organizerId, dto);
+  }
+
+  @Patch('coupons/:couponId')
+  updateCoupon(
+    @Param('organizerId') organizerId: string,
+    @Param('couponId', ParseUUIDPipe) couponId: string,
+    @Body() dto: UpdateCouponDto,
+  ) {
+    return this.coupons.setActive(organizerId, couponId, dto.is_active);
+  }
+}

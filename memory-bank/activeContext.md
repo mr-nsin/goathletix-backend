@@ -180,6 +180,12 @@ and Google beside it; dialog plus `/signin`, `/signup`, `/auth/callback`, `/auth
 `SupabaseAuthGuard`. Local branches only (not pushed). No real sign-in has been run. Next: owner setup, then checkout creates
 or links an account after the OTP (guest checkout stays), then saved events.
 
+## Organiser events API and publish gate (2026-12-10)
+
+Uncommitted. `organiser/:organizerId/events` (list, get, create draft, edit draft, publish) with unit tests; not run against
+Supabase and the frontend still uses demo data. Migration `20261210000030` (free = no KYC, paid = lite check or full KYC)
+is **not applied**: owner runs it in the Supabase SQL editor after 0028 and 0029.
+
 ## Next, in order
 
 **The detailed, per-role list (with IDs, owner decisions and build order) is `04 Delivery/Remaining work by role.md`.** Header links Calendar, Results, Clubs, Training, Blog are dead "Coming soon" labels, the Shop menu items have no links, and ~20 footer labels are plain text (N-02 to N-12 there). Event-page Save and Interested and the review form submit are dead (P-01, P-03).

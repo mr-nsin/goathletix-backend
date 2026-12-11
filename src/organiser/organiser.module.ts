@@ -1,13 +1,28 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { OrganiserEventsController } from './organiser-events.controller';
+import { OrganiserEventsService } from './organiser-events.service';
 import { OrganiserController } from './organiser.controller';
+import { OrganiserCouponsService } from './organiser-coupons.service';
+import { OrganiserOpsController } from './organiser-ops.controller';
+import { OrganiserParticipantsService } from './organiser-participants.service';
 import { OrganiserManagerGuard } from './organiser.guard';
 import { OrganiserService } from './organiser.service';
 
 @Module({
   imports: [AuthModule],
-  controllers: [OrganiserController],
-  providers: [OrganiserService, OrganiserManagerGuard],
+  controllers: [
+    OrganiserController,
+    OrganiserEventsController,
+    OrganiserOpsController,
+  ],
+  providers: [
+    OrganiserService,
+    OrganiserEventsService,
+    OrganiserParticipantsService,
+    OrganiserCouponsService,
+    OrganiserManagerGuard,
+  ],
   exports: [OrganiserManagerGuard],
 })
 export class OrganiserModule {}

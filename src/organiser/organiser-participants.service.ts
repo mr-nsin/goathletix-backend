@@ -1,0 +1,261 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { SupabaseService } from '../supabase.service';
+import type {
+  AssignBibsDto,
+  OverviewQueryDto,
+  ParticipantFilter,
+  ParticipantsQueryDto,
+  UpdateParticipantDto,
+} from './dto/ops.dto';
+import {
+  PAID_STATUSES,
+  PENDING_STATUSES,
+  summarise,
+  type InsightTicket,
+} from './organiser-participants.logic';
+
+const LIST_COLUMNS =
+  'id, event_id, attendee_name, attendee_email, attendee_phone, attendee_gender, attendee_birth_year, bib_number, status, price_inr, discount_inr, checked_in_at, created_at, event_categories(label), events!inner(event_name, organizer_id)';
+const INSIGHT_COLUMNS =
+  'status, price_inr, discount_inr, created_at, attendee_gender, attendee_birth_year, events!inner(organizer_id)';
+/** PostgREST returns at most this many rows per request. */
+const BATCH = 1000;
+const PAGE_SIZE = 25;
+
+interface DbError {
+  code: string;
+  message: string;
+}
+
+interface ListRow {
+  id: string;
+  event_id: string;
+  attendee_name: string;
+  attendee_email: string | null;
+  attendee_phone: string | null;
+  attendee_gender: string | null;
+  attendee_birth_year: number | null;
+  bib_number: string | null;
+  status: string;
+  price_inr: number;
+  discount_inr: number;
+  checked_in_at: string | null;
+  created_at: string;
+  event_categories: { label: string } | null;
+  events: { event_name: string };
+}
+
+interface BibRow {
+  id: string;
+  bib_number: string | null;
+  status: string;
+}
+
+const FILTER_STATUSES: Record<ParticipantFilter, string[]> = {
+  paid: PAID_STATUSES,
+  pending: PENDING_STATUSES,
+  checked_in: ['checked_in'],
+  cancelled: ['cancelled', 'refunded', 'transferred'],
+  no_bib: ['confirmed', 'checked_in'],
+};
+
+const toParticipant = (r: ListRow) => ({
+  id: r.id,
+  eventId: r.event_id,
+  eventName: r.events.event_name,
+  category: r.event_categories?.label ?? '',
+  name: r.attendee_name,
+  email: r.attendee_email,
+  phone: r.attendee_phone,
+  gender: r.attendee_gender,
+  birthYear: r.attendee_birth_year,
+  bib: r.bib_number,
+  status: r.status,
+  amountInr: Math.max(r.price_inr - r.discount_inr, 0),
+  checkedInAt: r.checked_in_at,
+  createdAt: r.created_at,
+});
+
+/**
+ * Registrants of one organiser's events. The service key bypasses RLS, so every read is joined to
+ * `events` and filtered by `organizer_id`, and a ticket is looked up that way before it is changed.
+ */
+@Injectable()
+export class OrganiserParticipantsService {
+  private readonly logger = new Logger(OrganiserParticipantsService.name);
+
+  constructor(private readonly supabase: SupabaseService) {}
+
+  async list(organizerId: string, query: ParticipantsQueryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? PAGE_SIZE;
+    let request = this.supabase.client
+      .from('tickets')
+      .select(LIST_COLUMNS, { count: 'exact' })
+      .eq('events.organizer_id', organizerId);
+    if (query.eventId) request = request.eq('event_id', query.eventId);
+    if (query.status) {
+      request = request.in('status', FILTER_STATUSES[query.status]);
+      if (query.status === 'no_bib') request = request.is('bib_number', null);
+    }
+    // Characters that carry meaning in a PostgREST filter are removed, not escaped.
+    const term = (query.q ?? '').replace(/[,()*%"\\]+/g, ' ').trim();
+    if (term) {
+      request = request.or(
+        ['attendee_name', 'attendee_email', 'attendee_phone', 'bib_number']
+          .map((column) => `${column}.ilike.*${term}*`)
+          .join(','),
+      );
+    }
+    const { data, error, count } = await request
+      .order('created_at', { ascending: false })
+      .range((page - 1) * limit, page * limit - 1);
+    if (error) this.fail('list', error);
+    const rows: unknown = data ?? [];
+    return {
+      data: (rows as ListRow[]).map(toParticipant),
+      total: count ?? 0,
+      page,
+      limit,
+    };
+  }
+
+  async overview(organizerId: string, query: OverviewQueryDto) {
+    const tickets: InsightTicket[] = [];
+    for (let from = 0; ; from += BATCH) {
+      let request = this.supabase.client
+        .from('tickets')
+        .select(INSIGHT_COLUMNS)
+        .eq('events.organizer_id', organizerId);
+      if (query.eventId) request = request.eq('event_id', query.eventId);
+      const { data, error } = await request
+        .order('created_at')
+        .range(from, from + BATCH - 1);
+      if (error) this.fail('overview', error);
+      const rows: unknown = data ?? [];
+      tickets.push(...(rows as InsightTicket[]));
+      if ((rows as InsightTicket[]).length < BATCH) break;
+    }
+
+    let payouts = this.supabase.client
+      .from('organizer_payouts')
+      .select('net_inr')
+      .eq('organizer_id', organizerId)
+      .eq('status', 'paid');
+    if (query.eventId) payouts = payouts.eq('event_id', query.eventId);
+    const { data, error } = await payouts;
+    if (error) this.fail('payouts', error);
+    const paidOutInr = ((data ?? []) as { net_inr: number }[]).reduce(
+      (sum, p) => sum + p.net_inr,
+      0,
+    );
+
+    const summary = summarise(tickets, query.days ?? 30, new Date());
+    return { ...summary, totals: { ...summary.totals, paidOutInr } };
+  }
+
+  /** One change at a time: set or clear the bib, or check in (or undo it). */
+  async update(
+    organizerId: string,
+    ticketId: string,
+    dto: UpdateParticipantDto,
+  ): Promise<{ id: string }> {
+    const changesBib = dto.bib !== undefined;
+    if (changesBib === (dto.checkedIn !== undefined)) {
+      throw new BadRequestException('Send either bib or checkedIn');
+    }
+    const { data, error } = await this.supabase.client
+      .from('tickets')
+      .select('id, status, events!inner(organizer_id)')
+      .eq('id', ticketId)
+      .eq('events.organizer_id', organizerId)
+      .maybeSingle();
+    if (error) this.fail('find', error);
+    const found: unknown = data;
+    if (!found) throw new NotFoundException('Participant not found');
+    const { status } = found as { status: string };
+
+    const required = changesBib
+      ? ['reserved', 'confirmed', 'checked_in']
+      : [dto.checkedIn ? 'confirmed' : 'checked_in'];
+    if (!required.includes(status)) {
+      throw new ConflictException(
+        changesBib
+          ? 'This entry is cancelled'
+          : dto.checkedIn
+            ? 'Only a paid entry that is not yet checked in can be checked in'
+            : 'This entry is not checked in',
+      );
+    }
+
+    const patch = changesBib
+      ? { bib_number: dto.bib }
+      : {
+          status: dto.checkedIn ? 'checked_in' : 'confirmed',
+          checked_in_at: dto.checkedIn ? new Date().toISOString() : null,
+        };
+    // Matching the status again stops two volunteers from overwriting each other.
+    const { error: updateError } = await this.supabase.client
+      .from('tickets')
+      .update(patch)
+      .eq('id', ticketId)
+      .eq('status', status);
+    if (updateError) this.fail('update', updateError);
+    return { id: ticketId };
+  }
+
+  /** Numbers paid entries without a bib, oldest first, from `start`, skipping numbers in use. */
+  async assignBibs(
+    organizerId: string,
+    dto: AssignBibsDto,
+  ): Promise<{ assigned: number }> {
+    const event = await this.supabase.client
+      .from('events')
+      .select('id')
+      .eq('id', dto.eventId)
+      .eq('organizer_id', organizerId)
+      .maybeSingle();
+    if (event.error) this.fail('event', event.error);
+    if (!event.data) throw new NotFoundException('Event not found');
+
+    const { data, error } = await this.supabase.client
+      .from('tickets')
+      .select('id, bib_number, status')
+      .eq('event_id', dto.eventId)
+      .order('created_at')
+      .range(0, BATCH - 1);
+    if (error) this.fail('bibs', error);
+    const rows = (data ?? []) as BibRow[];
+    const used = new Set(rows.map((r) => r.bib_number));
+    const waiting = rows.filter(
+      (r) => !r.bib_number && PAID_STATUSES.includes(r.status),
+    );
+
+    let next = dto.start;
+    for (const row of waiting) {
+      while (used.has(String(next))) next += 1;
+      const { error: updateError } = await this.supabase.client
+        .from('tickets')
+        .update({ bib_number: String(next) })
+        .eq('id', row.id);
+      if (updateError) this.fail('bib', updateError);
+      next += 1;
+    }
+    return { assigned: waiting.length };
+  }
+
+  private fail(action: string, error: DbError): never {
+    if (error.code === '23505') {
+      throw new ConflictException('That bib number is already in use');
+    }
+    this.logger.error(`${action} -> ${error.message}`);
+    throw new InternalServerErrorException('Could not complete that request');
+  }
+}
