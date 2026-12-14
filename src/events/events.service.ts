@@ -49,6 +49,9 @@ const EVENT_DETAIL_COLUMNS = [
   'cancellation_policy',
   'terms_text',
   'waiver_text',
+  // 0023 event setup: wide banner and website
+  'banner_url',
+  'website_url',
   // 0023 pricing and contact
   'tax_mode',
   'gst_rate',
@@ -64,7 +67,13 @@ const EVENT_DETAIL_COLUMNS = [
   'results_url',
   'rating_avg',
   'rating_count',
-  // 0026 event-page fields (GA-050): requirements, policies, course, badges, safety, urgency
+].join(', ');
+
+/**
+ * Columns added by migration 0026 (GA-050). Kept apart so GET /events/:id/details can retry without
+ * them while 0026 is unapplied (see EventsService.findDetails). Do not move applied columns in here.
+ */
+const EVENT_DETAIL_0026_COLUMNS = [
   'sport_details',
   'mandatory_gear',
   'recommended_gear',
@@ -79,7 +88,7 @@ const EVENT_DETAIL_COLUMNS = [
   'women_safety',
   'sponsorship_contact',
   'closes_when_sold_out',
-  // 0026 event social links (organiser social links are on the organizer join below)
+  // event social links (organiser social links are on the organizer join below)
   'instagram_url',
   'facebook_url',
   'youtube_url',
@@ -90,17 +99,34 @@ const EVENT_DETAIL_COLUMNS = [
 ].join(', ');
 
 /** `organizers` has no `page_url` column, so it is not selected. */
-const EVENT_DETAILS_SELECT = `${EVENT_COLUMNS}, ${EVENT_DETAIL_COLUMNS}, organizer:organizers(id, name, logo_url, website_url, instagram_url, cover_url, is_verified, facebook_url, youtube_url, x_url, linkedin_url, strava_url, whatsapp_url)`;
+const ORGANIZER_BASE_COLUMNS =
+  'id, name, logo_url, website_url, instagram_url, cover_url, is_verified';
+// organizers.* social columns below come from 0026.
+const ORGANIZER_0026_COLUMNS =
+  'facebook_url, youtube_url, x_url, linkedin_url, strava_url, whatsapp_url';
 
-const TICKET_TYPE_SELECT =
+/** Full select, or the pre-0026 base select used as the degraded fallback. */
+function buildDetailsSelect(includeMigration0026: boolean): string {
+  return includeMigration0026
+    ? `${EVENT_COLUMNS}, ${EVENT_DETAIL_COLUMNS}, ${EVENT_DETAIL_0026_COLUMNS}, organizer:organizers(${ORGANIZER_BASE_COLUMNS}, ${ORGANIZER_0026_COLUMNS})`
+    : `${EVENT_COLUMNS}, ${EVENT_DETAIL_COLUMNS}, organizer:organizers(${ORGANIZER_BASE_COLUMNS})`;
+}
+
+const TICKET_TYPE_BASE_SELECT =
   'id, label, discipline_slug, distance_km, age_categories, gender, start_time, cutoff_minutes, capacity, slots_taken, price_inr, is_sold_out, sort_order, ' +
   // 0022 inclusions and sales window
   'description, includes, sales_start_at, sales_end_at, max_per_order, ' +
   // 0023 eligibility
   'min_age, max_age, age_as_on_date, required_documents, qualifying_standard, team_size_min, team_size_max, eligibility_notes, ' +
-  // 0026 per-sport ticket-type facts and extras (GA-050)
-  'sport_details, is_timed, compare_at_price_inr, excludes, team_composition, ticket_kind, session_starts_on, session_ends_on, deposit_inr, balance_due_days, course_map_url, ' +
   'event_price_tiers(id, label, price_inr, valid_from, valid_until)';
+
+// 0026 per-sport ticket-type facts and extras (GA-050); dropped by the pre-0026 fallback.
+const TICKET_TYPE_0026_SELECT =
+  'sport_details, is_timed, compare_at_price_inr, excludes, team_composition, ticket_kind, session_starts_on, session_ends_on, deposit_inr, balance_due_days, course_map_url, ';
+const TICKET_TYPE_SELECT = TICKET_TYPE_BASE_SELECT.replace(
+  'event_price_tiers(',
+  `${TICKET_TYPE_0026_SELECT}event_price_tiers(`,
+);
 
 const MEDIA_SELECT =
   'id, url, kind, caption, credit, edition_year, is_cover, created_at';
@@ -269,6 +295,21 @@ const UUID_REGEX =
 
 /** PostgREST / Postgres codes for "this relation does not exist". */
 const MISSING_TABLE_CODES = new Set(['PGRST205', '42P01']);
+
+/** Postgres 42703 / "column ... does not exist": the select names a column the live table lacks. */
+export function isUndefinedColumnError(error: unknown): boolean {
+  const e = error as { code?: unknown; message?: unknown } | null;
+  if (!e) return false;
+  if (e.code === '42703') return true;
+  return (
+    typeof e.message === 'string' && /column .* does not exist/i.test(e.message)
+  );
+}
+
+/** Expose `value` beside `discount_value`; the frontend reads `value` (GA-071). */
+export function shapeOffers<T extends { discount_value: number }>(rows: T[]) {
+  return rows.map((r) => ({ ...r, value: r.discount_value }));
+}
 
 /** PostgREST "Requested range not satisfiable" (HTTP 416): the offset is past the last row. */
 export function isRangeNotSatisfiable(error: unknown): boolean {
@@ -602,6 +643,7 @@ function resolveDateWindow(
 @Injectable()
 export class EventsService {
   private readonly logger = new Logger(EventsService.name);
+  private warnedPre0026 = false;
 
   constructor(private readonly supabase: SupabaseService) {}
 
@@ -636,6 +678,14 @@ export class EventsService {
     }
 
     this.logger.error(`${context} -> ${parts.join(' | ')}`);
+  }
+
+  private warnPre0026Once() {
+    if (this.warnedPre0026) return;
+    this.warnedPre0026 = true;
+    this.logger.warn(
+      'Undefined column on an event-page select; migration 0026 looks unapplied. Serving the pre-0026 column set.',
+    );
   }
 
   async findAll(query: GetEventsQueryDto) {
@@ -803,13 +853,23 @@ export class EventsService {
 
     const client = this.supabase.client;
 
-    const { data: row, error } = await client
-      .from('events')
-      .select(EVENT_DETAILS_SELECT)
-      .eq('id', id)
-      .eq('visibility', 'public')
-      .eq('publication_status', 'published')
-      .maybeSingle();
+    const fetchEvent = (select: string) =>
+      client
+        .from('events')
+        .select(select)
+        .eq('id', id)
+        .eq('visibility', 'public')
+        .eq('publication_status', 'published')
+        .maybeSingle();
+
+    let { data: row, error } = await fetchEvent(buildDetailsSelect(true));
+    // Migration 0026 may not be applied yet: retry without its columns so the page keeps working.
+    let pre0026 = false;
+    if (error && isUndefinedColumnError(error)) {
+      this.warnPre0026Once();
+      pre0026 = true;
+      ({ data: row, error } = await fetchEvent(buildDetailsSelect(false)));
+    }
 
     if (error) {
       this.logSupabaseError('findDetails', error);
@@ -834,12 +894,22 @@ export class EventsService {
       ratingRows,
       formFieldRows,
     ] = await Promise.all([
-      client
-        .from('event_categories')
-        .select(TICKET_TYPE_SELECT)
-        .eq('event_id', id)
-        // Hidden ticket types are sold only through an access code (0022).
-        .eq('is_hidden', false),
+      Promise.resolve(
+        client
+          .from('event_categories')
+          .select(pre0026 ? TICKET_TYPE_BASE_SELECT : TICKET_TYPE_SELECT)
+          .eq('event_id', id)
+          // Hidden ticket types are sold only through an access code (0022).
+          .eq('is_hidden', false),
+      ).then(async (res) => {
+        if (!isUndefinedColumnError(res.error)) return res;
+        this.warnPre0026Once();
+        return client
+          .from('event_categories')
+          .select(TICKET_TYPE_BASE_SELECT)
+          .eq('event_id', id)
+          .eq('is_hidden', false);
+      }),
       client
         .from('event_media')
         .select(MEDIA_SELECT)
@@ -990,7 +1060,7 @@ export class EventsService {
         awards: awardsRows,
         checkpoints: checkpointsRows,
         resources: resourcesRows,
-        offers: offersRows,
+        offers: shapeOffers(offersRows),
         itinerary_days: itineraryRows,
         reviews: shapeReviews(reviewRows),
         rating_summary: ratingSummary,

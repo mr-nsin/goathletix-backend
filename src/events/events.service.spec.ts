@@ -867,7 +867,7 @@ describe('EventsService.findDetails', () => {
     expect(data.awards).toEqual([award]);
     expect(data.checkpoints).toEqual([checkpoint]);
     expect(data.resources).toEqual([resource]);
-    expect(data.offers).toEqual([offer]);
+    expect(data.offers).toEqual([{ ...offer, value: offer.discount_value }]);
     expect(data.itinerary_days).toEqual([day]);
   });
 
@@ -1272,5 +1272,154 @@ describe('EventsService.findAll page past the end', () => {
     await expect(service.findAll({ page: 5 })).rejects.toBeInstanceOf(
       InternalServerErrorException,
     );
+  });
+});
+
+describe('EventsService.findDetails pre-0026 fallback and offer alias (GA-071)', () => {
+  const EVENT_ID = '123e4567-e89b-42d3-a456-426614174000';
+  const missingColumn = {
+    code: '42703',
+    message: 'column events.sport_details does not exist',
+  };
+
+  /** events/event_categories answer per call from the given queues; other tables are empty. */
+  function make(
+    eventResponses: { data: unknown; error: unknown }[],
+    ticketResponses: { data: unknown[]; error: unknown }[] = [],
+    offers: unknown[] = [],
+  ) {
+    const eventSelects: string[] = [];
+    const ticketSelects: string[] = [];
+    class RecordingBuilder extends FakeQueryBuilder {
+      constructor(private readonly sink: string[]) {
+        super();
+      }
+      select(...args: unknown[]) {
+        this.sink.push(args[0] as string);
+        return super.select(...args);
+      }
+    }
+    const client = {
+      from: (table: string) => {
+        const builder =
+          table === 'events'
+            ? new RecordingBuilder(eventSelects)
+            : table === 'event_categories'
+              ? new RecordingBuilder(ticketSelects)
+              : new FakeQueryBuilder();
+        if (table === 'events') {
+          const next = eventResponses.shift() ?? { data: null, error: null };
+          builder.maybeSingle = () => Promise.resolve(next) as never;
+        } else if (table === 'event_categories') {
+          const next = ticketResponses.shift() ?? { data: [], error: null };
+          builder.result = { ...next, count: 0 };
+        } else if (table === 'event_offers') {
+          builder.result = { data: offers, count: 0, error: null };
+        }
+        return builder;
+      },
+    } as unknown as SupabaseService['client'];
+    const service = new EventsService({ client });
+    const warn = jest
+      .spyOn(
+        (service as unknown as { logger: { warn: () => void } }).logger,
+        'warn',
+      )
+      .mockImplementation(() => undefined);
+    return { service, eventSelects, ticketSelects, warn };
+  }
+
+  const row = { id: EVENT_ID, event_name: 'Hill Run', organizer: null };
+
+  it('retries the event select without 0026 columns on an undefined column', async () => {
+    const { service, eventSelects, warn } = make([
+      { data: null, error: missingColumn },
+      { data: row, error: null },
+    ]);
+
+    const { data } = await service.findDetails(EVENT_ID);
+
+    expect(data.event).toMatchObject({ id: EVENT_ID });
+    expect(eventSelects).toHaveLength(2);
+    expect(eventSelects[0]).toContain('sport_details');
+    expect(eventSelects[0]).toContain('facebook_url');
+    expect(eventSelects[1]).not.toContain('sport_details');
+    expect(eventSelects[1]).not.toContain('hashtag');
+    expect(eventSelects[1]).not.toContain('facebook_url');
+    // applied columns stay
+    expect(eventSelects[1]).toContain('banner_url');
+    expect(eventSelects[1]).toContain('waitlist_enabled');
+    expect(eventSelects[1]).toContain('certificate_available_at');
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('also recognises the message form, and warns only once per instance', async () => {
+    const msgOnly = { message: 'column "x" does not exist' };
+    const { service, warn } = make([
+      { data: null, error: msgOnly },
+      { data: row, error: null },
+      { data: null, error: msgOnly },
+      { data: row, error: null },
+    ]);
+
+    await service.findDetails(EVENT_ID);
+    await service.findDetails(EVENT_ID);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to base ticket-type columns when event_categories lacks 0026 columns', async () => {
+    const { service, ticketSelects } = make(
+      [{ data: row, error: null }],
+      [
+        { data: [], error: missingColumn },
+        { data: [{ id: 't1', label: 'Ten K', sort_order: 1 }], error: null },
+      ],
+    );
+
+    const { data } = await service.findDetails(EVENT_ID);
+
+    expect(ticketSelects).toHaveLength(2);
+    expect(ticketSelects[0]).toContain('deposit_inr');
+    expect(ticketSelects[1]).not.toContain('deposit_inr');
+    expect(data.ticket_types).toHaveLength(1);
+  });
+
+  it('does not retry on other errors', async () => {
+    const { service, eventSelects } = make([
+      { data: null, error: { code: '500', message: 'boom' } },
+    ]);
+
+    await expect(service.findDetails(EVENT_ID)).rejects.toBeInstanceOf(
+      InternalServerErrorException,
+    );
+    expect(eventSelects).toHaveLength(1);
+  });
+
+  it('propagates a failure of the retry itself', async () => {
+    const { service } = make([
+      { data: null, error: missingColumn },
+      { data: null, error: { code: '500', message: 'boom' } },
+    ]);
+
+    await expect(service.findDetails(EVENT_ID)).rejects.toBeInstanceOf(
+      InternalServerErrorException,
+    );
+  });
+
+  it('selects banner_url and website_url on the event', async () => {
+    const { service, eventSelects } = make([{ data: row, error: null }]);
+    await service.findDetails(EVENT_ID);
+    expect(eventSelects[0]).toContain('banner_url');
+    expect(eventSelects[0]).toMatch(/\bwebsite_url\b.*organizer:/s);
+  });
+
+  it('adds a value alias beside discount_value on offers', async () => {
+    const offer = { id: 'o1', discount_type: 'percent', discount_value: 15 };
+    const { service } = make([{ data: row, error: null }], [], [offer]);
+
+    const { data } = await service.findDetails(EVENT_ID);
+
+    expect(data.offers).toEqual([{ ...offer, value: 15 }]);
   });
 });
