@@ -9,6 +9,12 @@ import { TaxonomyModule } from './taxonomy/taxonomy.module';
 import { AuthModule } from './auth/auth.module';
 import { RegistrationsModule } from './registrations/registrations.module';
 import { OrganiserModule } from './organiser/organiser.module';
+import { EventConfigModule } from './organiser/event-config/event-config.module';
+import { WaiversModule } from './organiser/waivers/waivers.module';
+import { CertificatesModule } from './organiser/certificates/certificates.module';
+import { CommunicationsModule } from './organiser/communications/communications.module';
+import { VerificationModule } from './organiser/verification/verification.module';
+import { RegistrationsAdminModule } from './organiser/registrations-admin/registrations-admin.module';
 
 @Module({
   imports: [
@@ -20,6 +26,12 @@ import { OrganiserModule } from './organiser/organiser.module';
     AuthModule,
     RegistrationsModule,
     OrganiserModule,
+    EventConfigModule,
+    WaiversModule,
+    CertificatesModule,
+    CommunicationsModule,
+    VerificationModule,
+    RegistrationsAdminModule,
   ],
   controllers: [AppController],
   providers: [AppService],

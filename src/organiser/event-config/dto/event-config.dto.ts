@@ -1,0 +1,212 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const FIELD_KEY = /^[a-z][a-z0-9_]{1,40}$/;
+
+export const FEE_KINDS = ['custom_fee', 'addon'] as const;
+export const GENDERS = ['open', 'female', 'male', 'mixed'] as const;
+export const SURVEY_PHASES = ['pre', 'post'] as const;
+export const TICKET_FIELDS = [
+  'name',
+  'ticket',
+  'category',
+  'team',
+  'number',
+  'date',
+  'city',
+  'order',
+] as const;
+export const FIELD_TYPES = [
+  'text',
+  'textarea',
+  'number',
+  'date',
+  'select',
+  'multiselect',
+  'checkbox',
+  'tshirt_size',
+  'phone',
+  'email',
+  'emergency_contact',
+  'blood_group',
+  'club',
+  'file',
+] as const;
+
+export class CancellationRuleDto {
+  @Type(() => Number) @IsInt() @Min(0) @Max(3650) daysBefore!: number;
+  @Type(() => Number) @IsInt() @Min(0) @Max(100) refundPct!: number;
+}
+
+export class SettingsDto {
+  @IsOptional() @IsBoolean() registrationOpen?: boolean;
+  @IsOptional() @IsBoolean() showRemaining?: boolean;
+  @IsOptional() @IsBoolean() buyerDetailsOnly?: boolean;
+  @IsOptional() @IsBoolean() applicationBased?: boolean;
+  @IsOptional() @IsBoolean() restricted?: boolean;
+  @IsOptional() @IsBoolean() participantsCanEdit?: boolean;
+  @IsOptional() @IsBoolean() allowTransfer?: boolean;
+  @IsOptional() @IsBoolean() allowCancellation?: boolean;
+  @IsOptional() @IsBoolean() refundOnCancel?: boolean;
+  @IsOptional() @IsBoolean() allowOfflineRegistration?: boolean;
+  @IsOptional() @IsBoolean() allowBulkUpload?: boolean;
+  @IsOptional() @IsBoolean() allowCoupons?: boolean;
+  @IsOptional() @IsBoolean() notifyEmail?: boolean;
+  @IsOptional() @IsBoolean() notifySms?: boolean;
+  @IsOptional() @IsBoolean() notifyWhatsapp?: boolean;
+
+  /** null clears the lock. */
+  @ValidateIf((_, v) => v !== undefined && v !== null)
+  @IsDateString()
+  editLockedAt?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => CancellationRuleDto)
+  cancellationRules?: CancellationRuleDto[];
+}
+
+export class FeeItemDto {
+  @IsIn(FEE_KINDS) kind!: (typeof FEE_KINDS)[number];
+  @IsString() @Length(2, 80) name!: string;
+  @Type(() => Number) @IsInt() @Min(0) @Max(100_000_000) amountInr!: number;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+}
+
+export class FeesDto {
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => FeeItemDto)
+  items!: FeeItemDto[];
+}
+
+export class TabDto {
+  @IsString() @Length(1, 60) title!: string;
+  @IsString() @MaxLength(20000) body!: string;
+}
+
+export class TabsDto {
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => TabDto)
+  tabs!: TabDto[];
+}
+
+export class SurveyDto {
+  @IsBoolean() isEnabled!: boolean;
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @Length(1, 300, { each: true })
+  questions!: string[];
+}
+
+export class DivisionDto {
+  @IsString() @Length(1, 60) name!: string;
+  @IsOptional() @IsIn(GENDERS) gender?: (typeof GENDERS)[number];
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(120) minAge?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(120) maxAge?: number;
+  @IsOptional() @IsBoolean() isMinor?: boolean;
+}
+
+export class DivisionsDto {
+  @IsArray()
+  @ArrayMaxSize(60)
+  @ValidateNested({ each: true })
+  @Type(() => DivisionDto)
+  divisions!: DivisionDto[];
+}
+
+export class TicketDesignDto {
+  @IsOptional() @Matches(HEX) accent?: string;
+  @IsOptional() @IsIn(['light', 'dark', 'brand']) theme?: string;
+  @ValidateIf((_, v) => v !== undefined && v !== null)
+  @IsString()
+  @MaxLength(300)
+  logoPath?: string | null;
+  @IsOptional()
+  @IsArray()
+  @IsIn(TICKET_FIELDS, { each: true })
+  fields?: string[];
+  @IsOptional() @IsBoolean() showQr?: boolean;
+  @ValidateIf((_, v) => v !== undefined && v !== null)
+  @IsString()
+  @MaxLength(120)
+  tagline?: string | null;
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+}
+
+export class NumberRangeDto {
+  @IsUUID() divisionId!: string;
+  @Type(() => Number) @IsInt() @Min(0) start!: number;
+  @Type(() => Number) @IsInt() @Min(0) end!: number;
+}
+
+export class NumberSchemeDto {
+  @IsOptional() @IsBoolean() enabled?: boolean;
+  @IsOptional() @IsString() @MaxLength(4) prefix?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) startNumber?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(6) padDigits?: number;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(60)
+  @ValidateNested({ each: true })
+  @Type(() => NumberRangeDto)
+  ranges?: NumberRangeDto[];
+  @IsOptional() @Matches(HEX) accent?: string;
+  @IsOptional() @IsBoolean() showName?: boolean;
+  @IsOptional() @IsBoolean() showCategory?: boolean;
+  @IsOptional() @IsBoolean() showTeam?: boolean;
+  @IsOptional() @IsBoolean() showEvent?: boolean;
+  @IsOptional() @IsIn(['card', 'large']) cardSize?: string;
+}
+
+export class FormFieldDto {
+  @Matches(FIELD_KEY) fieldKey!: string;
+  @IsString() @Length(1, 200) label!: string;
+  @IsIn(FIELD_TYPES) fieldType!: (typeof FIELD_TYPES)[number];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @Length(1, 100, { each: true })
+  options?: string[];
+  @IsOptional() @IsBoolean() isRequired?: boolean;
+  @IsOptional() @IsString() @MaxLength(300) helpText?: string;
+  @IsOptional() @IsIn(['dob', 'roster']) semantic?: 'dob' | 'roster';
+  @IsOptional() @Type(() => Number) @IsInt() @Min(2) @Max(30) maxItems?: number;
+  @IsOptional() @IsBoolean() isSensitive?: boolean;
+  @ValidateIf((_, v) => v !== undefined && v !== null)
+  @IsUUID()
+  categoryId?: string | null;
+}
+
+export class FormDto {
+  @IsArray()
+  @ArrayMaxSize(60)
+  @ValidateNested({ each: true })
+  @Type(() => FormFieldDto)
+  fields!: FormFieldDto[];
+}

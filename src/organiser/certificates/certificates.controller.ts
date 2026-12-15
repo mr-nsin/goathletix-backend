@@ -1,0 +1,73 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { CurrentUser } from '../../auth/current-user.decorator';
+import { SupabaseAuthGuard } from '../../auth/supabase-auth.guard';
+import type { AuthUser } from '../../auth/supabase-auth.guard';
+import { OrganiserManagerGuard } from '../organiser.guard';
+import { CertificatesService } from './certificates.service';
+import {
+  CreateCertificateTemplateDto,
+  IssueCertificatesDto,
+  UpdateCertificateTemplateDto,
+} from './dto/certificate.dto';
+
+@Controller('organiser/:organizerId')
+@UseGuards(SupabaseAuthGuard, OrganiserManagerGuard)
+export class CertificatesController {
+  constructor(private readonly certificates: CertificatesService) {}
+
+  @Get('certificate-templates')
+  list(@Param('organizerId', ParseUUIDPipe) organizerId: string) {
+    return this.certificates.list(organizerId);
+  }
+
+  @Post('certificate-templates')
+  create(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreateCertificateTemplateDto,
+  ) {
+    return this.certificates.create(organizerId, user.id, dto);
+  }
+
+  @Patch('certificate-templates/:templateId')
+  update(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('templateId', ParseUUIDPipe) templateId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: UpdateCertificateTemplateDto,
+  ) {
+    return this.certificates.update(organizerId, user.id, templateId, dto);
+  }
+
+  @Post('events/:eventId/certificates/issue')
+  @HttpCode(200)
+  issue(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: IssueCertificatesDto,
+  ) {
+    return this.certificates.issue(organizerId, user.id, eventId, dto);
+  }
+}
+
+/** No login. No throttler exists in this project yet, so this route is unlimited until one is added. */
+@Controller('certificates')
+export class PublicCertificatesController {
+  constructor(private readonly certificates: CertificatesService) {}
+
+  @Get('verify/:code')
+  verify(@Param('code') code: string) {
+    return this.certificates.verify(code);
+  }
+}

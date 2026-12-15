@@ -1,0 +1,521 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { SupabaseService } from '../../supabase.service';
+import { EventConfigService } from './event-config.service';
+import {
+  DivisionsDto,
+  FeesDto,
+  FormDto,
+  NumberSchemeDto,
+  SettingsDto,
+  SurveyDto,
+  TabsDto,
+  TicketDesignDto,
+} from './dto/event-config.dto';
+import { sanitiseTabBody } from './sanitise';
+
+const ORG = '11111111-1111-4111-8111-111111111111';
+const EVT = '22222222-2222-4222-8222-222222222222';
+const USER = '33333333-3333-4333-8333-333333333333';
+const DIV = '44444444-4444-4444-8444-444444444444';
+
+interface Call {
+  table: string;
+  ops: [string, unknown[]][];
+}
+
+/** Chainable, awaitable fake of the supabase-js query builder. */
+function makeSupabase(
+  results: (table: string, ops: [string, unknown[]][]) => unknown,
+) {
+  const calls: Call[] = [];
+  const client = {
+    from(table: string) {
+      const call: Call = { table, ops: [] };
+      calls.push(call);
+      const builder: unknown = new Proxy(
+        {},
+        {
+          get(_t, prop: string) {
+            if (prop === 'then') {
+              return (resolve: (v: unknown) => void) =>
+                resolve(results(table, call.ops));
+            }
+            return (...args: unknown[]) => {
+              call.ops.push([prop, args]);
+              return builder;
+            };
+          },
+        },
+      );
+      return builder;
+    },
+  };
+  return { service: { client } as unknown as SupabaseService, calls };
+}
+
+const owned = (table: string, ops: [string, unknown[]][]) => {
+  if (table === 'events') return { data: { id: EVT }, error: null };
+  if (ops.some(([op]) => op === 'insert' || op === 'upsert')) {
+    const arg = ops.find(([op]) => op === 'insert' || op === 'upsert')![1][0];
+    const rows = (Array.isArray(arg) ? arg : [arg]).map((r, i) => ({
+      id: `id-${i}`,
+      ...(r as object),
+    }));
+    return {
+      data: Array.isArray(arg) ? rows : rows[0],
+      error: null,
+    };
+  }
+  return { data: [], error: null };
+};
+
+const notOwned = (table: string) =>
+  table === 'events' ? { data: null, error: null } : { data: [], error: null };
+
+function build(results = owned) {
+  const { service, calls } = makeSupabase(results);
+  return { svc: new EventConfigService(service), calls };
+}
+
+const dtoOf = <T extends object>(cls: new () => T, plain: object) =>
+  plainToInstance(cls, plain);
+const errorsOf = async (cls: new () => object, plain: object) =>
+  (await validate(plainToInstance(cls, plain), { whitelist: true })).length;
+
+describe('EventConfigService ownership', () => {
+  it('returns 404 for every method when the event is not the organiser s', async () => {
+    const { svc, calls } = build(notOwned);
+    const attempts = [
+      svc.getSettings(ORG, EVT),
+      svc.putSettings(ORG, EVT, USER, dtoOf(SettingsDto, {})),
+      svc.getFees(ORG, EVT),
+      svc.putFees(ORG, EVT, USER, dtoOf(FeesDto, { items: [] })),
+      svc.getTabs(ORG, EVT),
+      svc.putTabs(ORG, EVT, USER, dtoOf(TabsDto, { tabs: [] })),
+      svc.getSurvey(ORG, EVT, 'pre'),
+      svc.putSurvey(
+        ORG,
+        EVT,
+        USER,
+        'pre',
+        dtoOf(SurveyDto, { isEnabled: true, questions: [] }),
+      ),
+      svc.getDivisions(ORG, EVT),
+      svc.putDivisions(ORG, EVT, USER, dtoOf(DivisionsDto, { divisions: [] })),
+      svc.getTicketDesign(ORG, EVT),
+      svc.putTicketDesign(ORG, EVT, USER, dtoOf(TicketDesignDto, {})),
+      svc.getNumberScheme(ORG, EVT),
+      svc.putNumberScheme(ORG, EVT, USER, dtoOf(NumberSchemeDto, {})),
+      svc.getForm(ORG, EVT),
+      svc.putForm(ORG, EVT, USER, dtoOf(FormDto, { fields: [] })),
+    ];
+    for (const attempt of attempts) {
+      await expect(attempt).rejects.toBeInstanceOf(NotFoundException);
+    }
+    // Only the ownership lookup ran: nothing else was queried or written.
+    expect(calls.every((c) => c.table === 'events')).toBe(true);
+    const eventCall = calls[0];
+    expect(eventCall.ops).toContainEqual(['eq', ['organizer_id', ORG]]);
+  });
+});
+
+describe('settings', () => {
+  it('returns defaults when no row exists', async () => {
+    const { svc } = build((t) =>
+      t === 'events'
+        ? { data: { id: EVT }, error: null }
+        : { data: null, error: null },
+    );
+    const row = await svc.getSettings(ORG, EVT);
+    expect(row.registration_open).toBe(true);
+    expect(row.cancellation_rules).toEqual([]);
+  });
+
+  it('upserts snake_case columns, maps rules, and audits', async () => {
+    const { svc, calls } = build();
+    await svc.putSettings(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(SettingsDto, {
+        allowCancellation: true,
+        editLockedAt: '2027-01-01T00:00:00Z',
+        cancellationRules: [
+          { daysBefore: 14, refundPct: 100 },
+          { daysBefore: 7, refundPct: 50 },
+        ],
+      }),
+    );
+    const upsert = calls
+      .find((c) => c.table === 'event_settings')!
+      .ops.find(([op]) => op === 'upsert')!;
+    expect(upsert[1][0]).toMatchObject({
+      event_id: EVT,
+      allow_cancellation: true,
+      cancellation_rules: [
+        { days_before: 14, refund_pct: 100 },
+        { days_before: 7, refund_pct: 50 },
+      ],
+    });
+    expect(calls.some((c) => c.table === 'organizer_audit_log')).toBe(true);
+  });
+
+  it('rejects rules that are not descending', async () => {
+    const { svc } = build();
+    await expect(
+      svc.putSettings(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(SettingsDto, {
+          cancellationRules: [
+            { daysBefore: 7, refundPct: 50 },
+            { daysBefore: 14, refundPct: 100 },
+          ],
+        }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('dto rejects refundPct above 100 and non-boolean flags', async () => {
+    expect(
+      await errorsOf(SettingsDto, {
+        cancellationRules: [{ daysBefore: 3, refundPct: 101 }],
+      }),
+    ).toBeGreaterThan(0);
+    expect(await errorsOf(SettingsDto, { notifySms: 'yes' })).toBeGreaterThan(
+      0,
+    );
+    expect(await errorsOf(SettingsDto, { notifySms: true })).toBe(0);
+  });
+});
+
+describe('fees', () => {
+  it('upserts then prunes only this event s other rows', async () => {
+    const { svc, calls } = build();
+    const out = await svc.putFees(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(FeesDto, {
+        items: [{ kind: 'addon', name: ' Hoodie ', amountInr: 500 }],
+      }),
+    );
+    expect(out).toHaveLength(1);
+    const fee = calls.filter((c) => c.table === 'event_fee_items');
+    expect(fee[0].ops[0][0]).toBe('upsert');
+    const del = fee[1].ops;
+    expect(del).toContainEqual(['eq', ['event_id', EVT]]);
+    expect(del).toContainEqual(['not', ['id', 'in', '(id-0)']]);
+  });
+
+  it('rejects duplicate names and bad dto values', async () => {
+    const { svc } = build();
+    const item = { kind: 'addon', name: 'Hoodie', amountInr: 1 };
+    await expect(
+      svc.putFees(ORG, EVT, USER, dtoOf(FeesDto, { items: [item, item] })),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(
+      await errorsOf(FeesDto, {
+        items: [{ kind: 'tax', name: 'x', amountInr: -1 }],
+      }),
+    ).toBeGreaterThan(0);
+  });
+});
+
+describe('tabs and sanitiser', () => {
+  it('sanitises bodies and deletes only by event_id', async () => {
+    const { svc, calls } = build();
+    await svc.putTabs(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(TabsDto, {
+        tabs: [{ title: 'Rules', body: 'Hi<script>alert(1)</script><b>x</b>' }],
+      }),
+    );
+    const tab = calls.filter((c) => c.table === 'event_custom_tabs');
+    expect(tab[0].ops).toEqual([
+      ['delete', []],
+      ['eq', ['event_id', EVT]],
+    ]);
+    const inserted = tab[1].ops[0][1][0] as { body: string }[];
+    expect(inserted[0].body).toBe('Hi<b>x</b>');
+  });
+
+  it('strips attributes, disallowed tags and script schemes', () => {
+    expect(sanitiseTabBody('<p onclick="x()">a</p>')).toBe('<p>a</p>');
+    expect(sanitiseTabBody('<img src=x onerror=alert(1)>t')).toBe('t');
+    expect(sanitiseTabBody('<iframe src="//e"></iframe>ok')).toBe('ok');
+    expect(sanitiseTabBody('[a](javascript:alert(1))')).toBe('[a]()');
+    expect(sanitiseTabBody('1 < 2')).toBe('1 &lt; 2');
+  });
+
+  it('dto rejects an oversize body', async () => {
+    expect(
+      await errorsOf(TabsDto, {
+        tabs: [{ title: 't', body: 'x'.repeat(20001) }],
+      }),
+    ).toBeGreaterThan(0);
+  });
+});
+
+describe('surveys', () => {
+  it('upserts on event_id,phase', async () => {
+    const { svc, calls } = build();
+    await svc.putSurvey(
+      ORG,
+      EVT,
+      USER,
+      'post',
+      dtoOf(SurveyDto, { isEnabled: true, questions: ['How was it?'] }),
+    );
+    const up = calls
+      .find((c) => c.table === 'event_surveys')!
+      .ops.find(([op]) => op === 'upsert')!;
+    expect(up[1][1]).toEqual({ onConflict: 'event_id,phase' });
+  });
+
+  it('rejects blank questions and bad dto', async () => {
+    const { svc } = build();
+    await expect(
+      svc.putSurvey(
+        ORG,
+        EVT,
+        USER,
+        'pre',
+        dtoOf(SurveyDto, { isEnabled: true, questions: ['  '] }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(await errorsOf(SurveyDto, { questions: [] })).toBeGreaterThan(0);
+  });
+});
+
+describe('divisions', () => {
+  it('saves rows with defaults', async () => {
+    const { svc, calls } = build();
+    await svc.putDivisions(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(DivisionsDto, {
+        divisions: [{ name: 'U12', maxAge: 11, isMinor: true }],
+      }),
+    );
+    const up = calls
+      .find((c) => c.table === 'event_divisions')!
+      .ops.find(([op]) => op === 'upsert')!;
+    expect((up[1][0] as object[])[0]).toMatchObject({
+      name: 'U12',
+      gender: 'open',
+      min_age: null,
+      max_age: 11,
+      is_minor: true,
+    });
+  });
+
+  it('rejects maxAge < minAge, duplicate names, bad gender', async () => {
+    const { svc } = build();
+    await expect(
+      svc.putDivisions(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(DivisionsDto, {
+          divisions: [{ name: 'A', minAge: 20, maxAge: 10 }],
+        }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      svc.putDivisions(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(DivisionsDto, { divisions: [{ name: 'A' }, { name: 'A' }] }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(
+      await errorsOf(DivisionsDto, { divisions: [{ name: 'A', gender: 'x' }] }),
+    ).toBeGreaterThan(0);
+  });
+});
+
+describe('ticket design and number scheme', () => {
+  it('maps design columns', async () => {
+    const { svc, calls } = build();
+    await svc.putTicketDesign(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(TicketDesignDto, {
+        accent: '#112233',
+        showQr: false,
+        logoPath: null,
+      }),
+    );
+    const up = calls
+      .find((c) => c.table === 'event_ticket_designs')!
+      .ops.find(([op]) => op === 'upsert')!;
+    expect(up[1][0]).toEqual({
+      event_id: EVT,
+      accent: '#112233',
+      show_qr: false,
+      logo_path: null,
+    });
+  });
+
+  it('dto rejects bad colour, theme and field names', async () => {
+    expect(await errorsOf(TicketDesignDto, { accent: 'red' })).toBeGreaterThan(
+      0,
+    );
+    expect(await errorsOf(TicketDesignDto, { theme: 'neon' })).toBeGreaterThan(
+      0,
+    );
+    expect(
+      await errorsOf(TicketDesignDto, { fields: ['ssn'] }),
+    ).toBeGreaterThan(0);
+  });
+
+  it('rejects overlapping ranges and unknown divisions', async () => {
+    const { svc } = build();
+    await expect(
+      svc.putNumberScheme(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(NumberSchemeDto, {
+          ranges: [
+            { divisionId: DIV, start: 1, end: 50 },
+            { divisionId: DIV, start: 50, end: 99 },
+          ],
+        }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    // division lookup returns [] in the default fake, so the id is unknown
+    await expect(
+      svc.putNumberScheme(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(NumberSchemeDto, {
+          ranges: [{ divisionId: DIV, start: 1, end: 9 }],
+        }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('saves a scheme with known divisions', async () => {
+    const { svc, calls } = build((t, ops) => {
+      if (t === 'events') return { data: { id: EVT }, error: null };
+      if (t === 'event_divisions') return { data: [{ id: DIV }], error: null };
+      return owned(t, ops);
+    });
+    await svc.putNumberScheme(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(NumberSchemeDto, {
+        enabled: true,
+        prefix: 'GA',
+        padDigits: 4,
+        ranges: [{ divisionId: DIV, start: 1, end: 99 }],
+      }),
+    );
+    const up = calls
+      .find((c) => c.table === 'event_number_schemes')!
+      .ops.find(([op]) => op === 'upsert')!;
+    expect(up[1][0]).toMatchObject({
+      enabled: true,
+      prefix: 'GA',
+      pad_digits: 4,
+      ranges: [{ division_id: DIV, start: 1, end: 99 }],
+    });
+  });
+
+  it('dto rejects a long prefix and padDigits above 6', async () => {
+    expect(
+      await errorsOf(NumberSchemeDto, { prefix: 'ABCDE' }),
+    ).toBeGreaterThan(0);
+    expect(await errorsOf(NumberSchemeDto, { padDigits: 7 })).toBeGreaterThan(
+      0,
+    );
+  });
+});
+
+describe('form', () => {
+  const field = (extra: object = {}) => ({
+    fieldKey: 'dob',
+    label: 'Date of birth',
+    fieldType: 'date',
+    ...extra,
+  });
+
+  it('saves ordered fields', async () => {
+    const { svc, calls } = build();
+    await svc.putForm(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(FormDto, {
+        fields: [
+          field({ semantic: 'dob' }),
+          field({
+            fieldKey: 'team',
+            fieldType: 'textarea',
+            semantic: 'roster',
+            maxItems: 5,
+          }),
+        ],
+      }),
+    );
+    const up = calls
+      .find((c) => c.table === 'event_form_fields')!
+      .ops.find(([op]) => op === 'upsert')!;
+    const rows = up[1][0] as { sort_order: number; max_items: number | null }[];
+    expect(rows.map((r) => r.sort_order)).toEqual([0, 1]);
+    expect(rows[1].max_items).toBe(5);
+  });
+
+  it('enforces the semantic rules of migration 0038', async () => {
+    const { svc } = build();
+    const bad = [
+      [field({ semantic: 'dob', fieldType: 'text' })],
+      [field({ semantic: 'dob', maxItems: 3 })],
+      [field({ semantic: 'roster', fieldType: 'textarea' })],
+      [field({ semantic: 'roster', fieldType: 'text', maxItems: 3 })],
+      [field({ maxItems: 3 })],
+      [field(), field()],
+    ];
+    for (const fields of bad) {
+      await expect(
+        svc.putForm(ORG, EVT, USER, dtoOf(FormDto, { fields })),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
+  it('dto rejects maxItems outside 2-30, bad key and bad type', async () => {
+    expect(
+      await errorsOf(FormDto, { fields: [field({ maxItems: 31 })] }),
+    ).toBeGreaterThan(0);
+    expect(
+      await errorsOf(FormDto, { fields: [field({ fieldKey: 'Bad Key' })] }),
+    ).toBeGreaterThan(0);
+    expect(
+      await errorsOf(FormDto, { fields: [field({ fieldType: 'video' })] }),
+    ).toBeGreaterThan(0);
+  });
+
+  it('rejects a category that is not this event s', async () => {
+    const { svc } = build();
+    await expect(
+      svc.putForm(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(FormDto, { fields: [field({ categoryId: DIV })] }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

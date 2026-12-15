@@ -1,0 +1,664 @@
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { SupabaseService } from '../../supabase.service';
+import {
+  DivisionsDto,
+  FeesDto,
+  FormDto,
+  NumberSchemeDto,
+  SettingsDto,
+  SurveyDto,
+  TabsDto,
+  TicketDesignDto,
+} from './dto/event-config.dto';
+import { sanitiseTabBody } from './sanitise';
+
+type Row = Record<string, unknown>;
+type Res<T> = { data: T; error: DbError | null };
+interface DbError {
+  code?: string;
+  message: string;
+}
+
+const BAD_INPUT_CODES = new Set(['23514', '23505', '23502', '22P02', '23503']);
+
+const SETTINGS_DEFAULTS: Row = {
+  registration_open: true,
+  show_remaining: false,
+  buyer_details_only: false,
+  application_based: false,
+  restricted: false,
+  participants_can_edit: true,
+  edit_locked_at: null,
+  allow_transfer: false,
+  allow_cancellation: false,
+  refund_on_cancel: false,
+  cancellation_rules: [],
+  allow_offline_registration: true,
+  allow_bulk_upload: false,
+  allow_coupons: true,
+  notify_email: true,
+  notify_sms: false,
+  notify_whatsapp: false,
+};
+
+const SETTINGS_MAP: Record<string, string> = {
+  registrationOpen: 'registration_open',
+  showRemaining: 'show_remaining',
+  buyerDetailsOnly: 'buyer_details_only',
+  applicationBased: 'application_based',
+  restricted: 'restricted',
+  participantsCanEdit: 'participants_can_edit',
+  allowTransfer: 'allow_transfer',
+  allowCancellation: 'allow_cancellation',
+  refundOnCancel: 'refund_on_cancel',
+  allowOfflineRegistration: 'allow_offline_registration',
+  allowBulkUpload: 'allow_bulk_upload',
+  allowCoupons: 'allow_coupons',
+  notifyEmail: 'notify_email',
+  notifySms: 'notify_sms',
+  notifyWhatsapp: 'notify_whatsapp',
+  editLockedAt: 'edit_locked_at',
+};
+
+const DESIGN_MAP: Record<string, string> = {
+  accent: 'accent',
+  theme: 'theme',
+  logoPath: 'logo_path',
+  fields: 'fields',
+  showQr: 'show_qr',
+  tagline: 'tagline',
+  note: 'note',
+};
+
+const SCHEME_MAP: Record<string, string> = {
+  enabled: 'enabled',
+  prefix: 'prefix',
+  startNumber: 'start_number',
+  padDigits: 'pad_digits',
+  accent: 'accent',
+  showName: 'show_name',
+  showCategory: 'show_category',
+  showTeam: 'show_team',
+  showEvent: 'show_event',
+  cardSize: 'card_size',
+};
+
+/** Copies the defined DTO keys to their snake_case columns. */
+function mapColumns(dto: object, map: Record<string, string>): Row {
+  const out: Row = {};
+  for (const [key, column] of Object.entries(map)) {
+    const value = (dto as Row)[key];
+    if (value !== undefined) out[column] = value;
+  }
+  return out;
+}
+
+function duplicates(values: string[]): boolean {
+  return new Set(values).size !== values.length;
+}
+
+/**
+ * Per-event editor extras. The service key bypasses RLS, so every method first proves the event
+ * belongs to the organiser in the route; every write and delete is scoped by `event_id`.
+ */
+@Injectable()
+export class EventConfigService {
+  private readonly logger = new Logger(EventConfigService.name);
+
+  constructor(private readonly supabase: SupabaseService) {}
+
+  // ---- settings -------------------------------------------------------
+
+  async getSettings(organizerId: string, eventId: string): Promise<Row> {
+    await this.assertEvent(organizerId, eventId);
+    const row = await this.one('event_settings', eventId);
+    return row ?? { event_id: eventId, ...SETTINGS_DEFAULTS };
+  }
+
+  async putSettings(
+    organizerId: string,
+    eventId: string,
+    userId: string,
+    dto: SettingsDto,
+  ): Promise<Row> {
+    await this.assertEvent(organizerId, eventId);
+    const rules = dto.cancellationRules;
+    if (rules) {
+      for (let i = 1; i < rules.length; i++) {
+        if (rules[i].daysBefore >= rules[i - 1].daysBefore) {
+          throw new BadRequestException(
+            'cancellationRules must be in strictly descending daysBefore order',
+          );
+        }
+      }
+    }
+    const row: Row = { event_id: eventId, ...mapColumns(dto, SETTINGS_MAP) };
+    if (rules) {
+      row.cancellation_rules = rules.map((r) => ({
+        days_before: r.daysBefore,
+        refund_pct: r.refundPct,
+      }));
+    }
+    const saved = await this.upsertOne('event_settings', row, 'event_id');
+    await this.audit(organizerId, eventId, userId, 'settings.update', saved);
+    return saved;
+  }
+
+  // ---- fees -----------------------------------------------------------
+
+  async getFees(organizerId: string, eventId: string): Promise<Row[]> {
+    await this.assertEvent(organizerId, eventId);
+    return this.list('event_fee_items', eventId, 'kind');
+  }
+
+  async putFees(
+    organizerId: string,
+    eventId: string,
+    userId: string,
+    dto: FeesDto,
+  ): Promise<Row[]> {
+    await this.assertEvent(organizerId, eventId);
+    const keys = dto.items.map((i) => `${i.kind}:${i.name.trim()}`);
+    if (duplicates(keys)) {
+      throw new BadRequestException('Fee names must be unique per kind');
+    }
+    const rows = dto.items.map((i, n) => ({
+      event_id: eventId,
+      kind: i.kind,
+      name: i.name.trim(),
+      amount_inr: i.amountInr,
+      is_active: i.isActive ?? true,
+      sort_order: n,
+    }));
+    const saved = await this.replaceSet(
+      'event_fee_items',
+      eventId,
+      rows,
+      'event_id,kind,name',
+    );
+    await this.audit(organizerId, eventId, userId, 'fees.update', {
+      count: saved.length,
+    });
+    return saved;
+  }
+
+  // ---- tabs -----------------------------------------------------------
+
+  async getTabs(organizerId: string, eventId: string): Promise<Row[]> {
+    await this.assertEvent(organizerId, eventId);
+    return this.list('event_custom_tabs', eventId, 'sort_order');
+  }
+
+  /** Tabs have no natural key, so this is delete (scoped by event_id) then insert. */
+  async putTabs(
+    organizerId: string,
+    eventId: string,
+    userId: string,
+    dto: TabsDto,
+  ): Promise<Row[]> {
+    await this.assertEvent(organizerId, eventId);
+    const rows = dto.tabs.map((t, n) => ({
+      event_id: eventId,
+      title: t.title.trim(),
+      body: sanitiseTabBody(t.body),
+      sort_order: n,
+    }));
+    if (rows.some((r) => r.title.length === 0)) {
+      throw new BadRequestException('Tab titles must not be blank');
+    }
+    const { error: delError } = await this.supabase.client
+      .from('event_custom_tabs')
+      .delete()
+      .eq('event_id', eventId);
+    if (delError) this.fail('putTabs', delError);
+    let saved: Row[] = [];
+    if (rows.length > 0) {
+      const { data, error } = await this.supabase.client
+        .from('event_custom_tabs')
+        .insert(rows)
+        .select();
+      if (error) this.fail('putTabs', error);
+      saved = this.sorted(data, 'sort_order');
+    }
+    await this.audit(organizerId, eventId, userId, 'tabs.update', {
+      count: saved.length,
+    });
+    return saved;
+  }
+
+  // ---- surveys --------------------------------------------------------
+
+  async getSurvey(
+    organizerId: string,
+    eventId: string,
+    phase: string,
+  ): Promise<Row> {
+    await this.assertEvent(organizerId, eventId);
+    const { data, error } = (await this.supabase.client
+      .from('event_surveys')
+      .select()
+      .eq('event_id', eventId)
+      .eq('phase', phase)
+      .maybeSingle()) as Res<Row | null>;
+    if (error) this.fail('getSurvey', error);
+    return (
+      data ?? {
+        event_id: eventId,
+        phase,
+        is_enabled: false,
+        questions: [],
+      }
+    );
+  }
+
+  async putSurvey(
+    organizerId: string,
+    eventId: string,
+    userId: string,
+    phase: string,
+    dto: SurveyDto,
+  ): Promise<Row> {
+    await this.assertEvent(organizerId, eventId);
+    const questions = dto.questions.map((q) => q.trim());
+    if (questions.some((q) => q.length === 0)) {
+      throw new BadRequestException('Survey questions must not be blank');
+    }
+    const saved = await this.upsertOne(
+      'event_surveys',
+      {
+        event_id: eventId,
+        phase,
+        is_enabled: dto.isEnabled,
+        questions,
+      },
+      'event_id,phase',
+    );
+    await this.audit(organizerId, eventId, userId, 'survey.update', {
+      phase,
+      count: questions.length,
+    });
+    return saved;
+  }
+
+  // ---- divisions ------------------------------------------------------
+
+  async getDivisions(organizerId: string, eventId: string): Promise<Row[]> {
+    await this.assertEvent(organizerId, eventId);
+    return this.list('event_divisions', eventId, 'sort_order');
+  }
+
+  async putDivisions(
+    organizerId: string,
+    eventId: string,
+    userId: string,
+    dto: DivisionsDto,
+  ): Promise<Row[]> {
+    await this.assertEvent(organizerId, eventId);
+    const names = dto.divisions.map((d) => d.name.trim());
+    if (names.some((n) => n.length === 0) || duplicates(names)) {
+      throw new BadRequestException(
+        'Division names must be unique and not blank',
+      );
+    }
+    for (const d of dto.divisions) {
+      if (
+        d.minAge !== undefined &&
+        d.maxAge !== undefined &&
+        d.maxAge < d.minAge
+      ) {
+        throw new BadRequestException('maxAge must be at least minAge');
+      }
+    }
+    const rows = dto.divisions.map((d, n) => ({
+      event_id: eventId,
+      name: names[n],
+      gender: d.gender ?? 'open',
+      min_age: d.minAge ?? null,
+      max_age: d.maxAge ?? null,
+      is_minor: d.isMinor ?? false,
+      sort_order: n,
+    }));
+    const saved = await this.replaceSet(
+      'event_divisions',
+      eventId,
+      rows,
+      'event_id,name',
+    );
+    await this.audit(organizerId, eventId, userId, 'divisions.update', {
+      count: saved.length,
+    });
+    return saved;
+  }
+
+  // ---- ticket design and number scheme ---------------------------------
+
+  async getTicketDesign(organizerId: string, eventId: string): Promise<Row> {
+    await this.assertEvent(organizerId, eventId);
+    return (
+      (await this.one('event_ticket_designs', eventId)) ?? {
+        event_id: eventId,
+        accent: '#2C3D8F',
+        theme: 'light',
+        logo_path: null,
+        fields: ['name', 'ticket', 'category', 'team', 'date', 'city'],
+        show_qr: true,
+        tagline: null,
+        note: 'Show this pass and a photo ID at check-in.',
+      }
+    );
+  }
+
+  async putTicketDesign(
+    organizerId: string,
+    eventId: string,
+    userId: string,
+    dto: TicketDesignDto,
+  ): Promise<Row> {
+    await this.assertEvent(organizerId, eventId);
+    const saved = await this.upsertOne(
+      'event_ticket_designs',
+      { event_id: eventId, ...mapColumns(dto, DESIGN_MAP) },
+      'event_id',
+    );
+    await this.audit(organizerId, eventId, userId, 'ticket_design.update', {
+      keys: Object.keys(mapColumns(dto, DESIGN_MAP)),
+    });
+    return saved;
+  }
+
+  async getNumberScheme(organizerId: string, eventId: string): Promise<Row> {
+    await this.assertEvent(organizerId, eventId);
+    return (
+      (await this.one('event_number_schemes', eventId)) ?? {
+        event_id: eventId,
+        enabled: false,
+        prefix: '',
+        start_number: 1001,
+        pad_digits: 0,
+        ranges: [],
+        accent: '#2C3D8F',
+        show_name: true,
+        show_category: true,
+        show_team: true,
+        show_event: true,
+        card_size: 'card',
+      }
+    );
+  }
+
+  async putNumberScheme(
+    organizerId: string,
+    eventId: string,
+    userId: string,
+    dto: NumberSchemeDto,
+  ): Promise<Row> {
+    await this.assertEvent(organizerId, eventId);
+    const row: Row = { event_id: eventId, ...mapColumns(dto, SCHEME_MAP) };
+    if (dto.ranges) {
+      await this.checkRanges(eventId, dto.ranges);
+      row.ranges = dto.ranges.map((r) => ({
+        division_id: r.divisionId,
+        start: r.start,
+        end: r.end,
+      }));
+    }
+    const saved = await this.upsertOne('event_number_schemes', row, 'event_id');
+    await this.audit(organizerId, eventId, userId, 'number_scheme.update', {
+      keys: Object.keys(row).filter((k) => k !== 'event_id'),
+    });
+    return saved;
+  }
+
+  /** Blocks are validated here because the column only checks that ranges is an array (migration 0037). */
+  private async checkRanges(
+    eventId: string,
+    ranges: { divisionId: string; start: number; end: number }[],
+  ): Promise<void> {
+    for (const r of ranges) {
+      if (r.end < r.start) {
+        throw new BadRequestException('Range end must be at least its start');
+      }
+    }
+    const sorted = [...ranges].sort((a, b) => a.start - b.start);
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i].start <= sorted[i - 1].end) {
+        throw new BadRequestException('Number ranges must not overlap');
+      }
+    }
+    if (ranges.length === 0) return;
+    const ids = [...new Set(ranges.map((r) => r.divisionId))];
+    const { data, error } = await this.supabase.client
+      .from('event_divisions')
+      .select('id')
+      .eq('event_id', eventId)
+      .in('id', ids);
+    if (error) this.fail('checkRanges', error);
+    if (((data as unknown as Row[] | null) ?? []).length !== ids.length) {
+      throw new BadRequestException('Unknown division in number ranges');
+    }
+  }
+
+  // ---- custom registration form -----------------------------------------
+
+  async getForm(organizerId: string, eventId: string): Promise<Row[]> {
+    await this.assertEvent(organizerId, eventId);
+    return this.list('event_form_fields', eventId, 'sort_order');
+  }
+
+  async putForm(
+    organizerId: string,
+    eventId: string,
+    userId: string,
+    dto: FormDto,
+  ): Promise<Row[]> {
+    await this.assertEvent(organizerId, eventId);
+    if (duplicates(dto.fields.map((f) => f.fieldKey))) {
+      throw new BadRequestException('fieldKey values must be unique');
+    }
+    for (const f of dto.fields) {
+      // Mirrors CHECK event_form_fields_semantic_type (migration 0038).
+      if (
+        f.semantic === 'dob' &&
+        (f.fieldType !== 'date' || f.maxItems != null)
+      ) {
+        throw new BadRequestException(
+          `${f.fieldKey}: dob needs fieldType date and no maxItems`,
+        );
+      }
+      if (
+        f.semantic === 'roster' &&
+        (f.fieldType !== 'textarea' || f.maxItems == null)
+      ) {
+        throw new BadRequestException(
+          `${f.fieldKey}: roster needs fieldType textarea and maxItems 2-30`,
+        );
+      }
+      if (!f.semantic && f.maxItems != null) {
+        throw new BadRequestException(
+          `${f.fieldKey}: maxItems is only valid with semantic roster`,
+        );
+      }
+    }
+    const categoryIds = [
+      ...new Set(
+        dto.fields.map((f) => f.categoryId).filter((c): c is string => !!c),
+      ),
+    ];
+    if (categoryIds.length > 0) {
+      const { data, error } = await this.supabase.client
+        .from('event_categories')
+        .select('id')
+        .eq('event_id', eventId)
+        .in('id', categoryIds);
+      if (error) this.fail('putForm', error);
+      if (
+        ((data as unknown as Row[] | null) ?? []).length !== categoryIds.length
+      ) {
+        throw new BadRequestException(
+          'categoryId must be a ticket type of this event',
+        );
+      }
+    }
+    const rows = dto.fields.map((f, n) => ({
+      event_id: eventId,
+      category_id: f.categoryId ?? null,
+      field_key: f.fieldKey,
+      label: f.label.trim(),
+      field_type: f.fieldType,
+      options: f.options ?? null,
+      is_required: f.isRequired ?? false,
+      help_text: f.helpText ?? null,
+      semantic: f.semantic ?? null,
+      max_items: f.maxItems ?? null,
+      is_sensitive: f.isSensitive ?? false,
+      sort_order: n,
+    }));
+    const saved = await this.replaceSet(
+      'event_form_fields',
+      eventId,
+      rows,
+      'event_id,field_key',
+    );
+    await this.audit(organizerId, eventId, userId, 'form.update', {
+      count: saved.length,
+    });
+    return saved;
+  }
+
+  // ---- helpers ----------------------------------------------------------
+
+  private async assertEvent(
+    organizerId: string,
+    eventId: string,
+  ): Promise<void> {
+    const { data, error } = await this.supabase.client
+      .from('events')
+      .select('id')
+      .eq('id', eventId)
+      .eq('organizer_id', organizerId)
+      .maybeSingle();
+    if (error) this.fail('assertEvent', error);
+    if (!data) throw new NotFoundException('Event not found');
+  }
+
+  private async one(table: string, eventId: string): Promise<Row | null> {
+    const { data, error } = (await this.supabase.client
+      .from(table)
+      .select()
+      .eq('event_id', eventId)
+      .maybeSingle()) as Res<Row | null>;
+    if (error) this.fail(`get ${table}`, error);
+    return data ?? null;
+  }
+
+  private async list(
+    table: string,
+    eventId: string,
+    orderBy: string,
+  ): Promise<Row[]> {
+    const { data, error } = (await this.supabase.client
+      .from(table)
+      .select()
+      .eq('event_id', eventId)
+      .order(orderBy, { ascending: true })) as Res<Row[]>;
+    if (error) this.fail(`list ${table}`, error);
+    return data ?? [];
+  }
+
+  private async upsertOne(
+    table: string,
+    row: Row,
+    onConflict: string,
+  ): Promise<Row> {
+    const { data, error } = (await this.supabase.client
+      .from(table)
+      .upsert(row, { onConflict })
+      .select()
+      .single()) as Res<Row>;
+    if (error) this.fail(`put ${table}`, error);
+    return data;
+  }
+
+  /**
+   * Upserts the new set on its natural key, then deletes the event's rows that are not in it.
+   * Both steps are scoped by event_id; the delete is never unqualified. Not a single transaction:
+   * supabase-js has no multi-statement transaction, so a failure between the two leaves extra rows.
+   */
+  private async replaceSet(
+    table: string,
+    eventId: string,
+    rows: Row[],
+    onConflict: string,
+  ): Promise<Row[]> {
+    let saved: Row[] = [];
+    if (rows.length > 0) {
+      const { data, error } = await this.supabase.client
+        .from(table)
+        .upsert(rows, { onConflict })
+        .select();
+      if (error) this.fail(`put ${table}`, error);
+      saved = this.sorted(data, 'sort_order');
+    }
+    let del = this.supabase.client.from(table).delete().eq('event_id', eventId);
+    if (saved.length > 0) {
+      del = del.not(
+        'id',
+        'in',
+        `(${saved.map((r) => String(r.id)).join(',')})`,
+      );
+    }
+    const { error: delError } = await del;
+    if (delError) this.fail(`prune ${table}`, delError);
+    return saved;
+  }
+
+  private sorted(rows: Row[] | null, key: string): Row[] {
+    return [...(rows ?? [])].sort(
+      (a, b) => Number(a[key] ?? 0) - Number(b[key] ?? 0),
+    );
+  }
+
+  /** Best effort: an audit failure is logged, never allowed to undo a saved change. No secrets are recorded. */
+  private async audit(
+    organizerId: string,
+    eventId: string,
+    userId: string,
+    action: string,
+    changes: Row,
+  ): Promise<void> {
+    const { error } = await this.supabase.client
+      .from('organizer_audit_log')
+      .insert({
+        organizer_id: organizerId,
+        event_id: eventId,
+        actor_user_id: userId,
+        actor_kind: 'user',
+        action,
+        entity_type: action.split('.')[0],
+        entity_id: eventId,
+        summary: action,
+        changes: Object.fromEntries(
+          Object.entries(changes).filter(
+            ([k]) => k === 'count' || k === 'phase' || k === 'keys',
+          ),
+        ),
+      });
+    if (error) {
+      this.logger.warn(`audit ${action} failed: ${error.message}`);
+    }
+  }
+
+  private fail(op: string, error: DbError): never {
+    this.logger.error(`${op}: ${error.message}`);
+    if (error.code && BAD_INPUT_CODES.has(error.code)) {
+      throw new BadRequestException(error.message);
+    }
+    throw new InternalServerErrorException(error.message);
+  }
+}

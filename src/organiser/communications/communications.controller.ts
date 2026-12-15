@@ -1,0 +1,93 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { CurrentUser } from '../../auth/current-user.decorator';
+import { SupabaseAuthGuard } from '../../auth/supabase-auth.guard';
+import type { AuthUser } from '../../auth/supabase-auth.guard';
+import { OrganiserManagerGuard } from '../organiser.guard';
+import { CommunicationsService } from './communications.service';
+import {
+  BroadcastDto,
+  BroadcastsQueryDto,
+  NotificationLogQueryDto,
+} from './dto/communications.dto';
+
+@Controller('organiser/:organizerId')
+@UseGuards(SupabaseAuthGuard, OrganiserManagerGuard)
+export class CommunicationsController {
+  constructor(private readonly comms: CommunicationsService) {}
+
+  @Post('events/:eventId/broadcasts/preview')
+  @HttpCode(200)
+  preview(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Body() dto: BroadcastDto,
+  ) {
+    return this.comms.preview(organizerId, eventId, dto);
+  }
+
+  @Post('events/:eventId/broadcasts')
+  create(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: BroadcastDto,
+  ) {
+    return this.comms.create(organizerId, user.id, eventId, dto);
+  }
+
+  @Get('broadcasts')
+  list(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Query() query: BroadcastsQueryDto,
+  ) {
+    return this.comms.list(organizerId, query);
+  }
+
+  @Get('broadcasts/:broadcastId')
+  get(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('broadcastId', ParseUUIDPipe) broadcastId: string,
+  ) {
+    return this.comms.get(organizerId, broadcastId);
+  }
+
+  @Post('broadcasts/:broadcastId/cancel')
+  @HttpCode(200)
+  cancel(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('broadcastId', ParseUUIDPipe) broadcastId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.comms.cancel(organizerId, user.id, broadcastId);
+  }
+
+  @Get('notification-log')
+  log(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @CurrentUser() user: AuthUser,
+    @Query() query: NotificationLogQueryDto,
+  ) {
+    return this.comms.log(organizerId, user.id, query);
+  }
+}
+
+/** No login. A GET with a side effect, as the brief asks: a mail scanner that prefetches the link will opt the person out. */
+@Controller('unsubscribe')
+export class PublicUnsubscribeController {
+  constructor(private readonly comms: CommunicationsService) {}
+
+  @Get(':token')
+  unsubscribe(@Param('token') token: string) {
+    return this.comms.unsubscribe(token);
+  }
+}
