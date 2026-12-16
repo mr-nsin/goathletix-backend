@@ -50,3 +50,11 @@
 - Connect frontend activity feed ticker to the live WebSocket stream.
 - Integrate Supabase OAuth logins (Google, FB, LinkedIn).
 - Create User onboarding questionnaire screens and preferred location filters.
+
+## Organiser API (updated 2026-12-16)
+Branch `codex/ga-071-organiser-feature-parity`. Full list: frontend `docs/22-organiser-status.md`.
+- [x] Migrations 0030-0041 written; FINAL plaintext-PAN clear kept in `supabase/manual/`.
+- [x] Nest modules: event-config, waivers, certificates, communications, verification, registrations-admin. `npx jest src/organiser`: 118 tests pass (mocked, no live calls).
+- [x] Event details endpoint: banner and website URLs, offer value alias, fallback when migration 0026 columns are missing.
+- [ ] Staff role, rate limiting, message delivery provider, `UNSUBSCRIBE_SECRET`.
+- [ ] Confirm migrations 0030-0041 are applied; run the manual PAN clear only under its stated conditions.

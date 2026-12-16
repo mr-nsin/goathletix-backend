@@ -4,6 +4,9 @@
 code. It is deliberately short. Keep it that way: it is loaded every session, so every line costs
 context. Detail belongs in the linked notes, not here.
 
+## Update 2026-12-16
+Branch `codex/ga-071-organiser-feature-parity`: organiser API modules for GA-071 are in `src/organiser/` (see `progress.md`). Migrations 0030-0042 are not confirmed applied; the sections below predate this work.
+
 ## Read order and authority
 
 When two sources disagree, the higher one wins and the lower one gets corrected.
