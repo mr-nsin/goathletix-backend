@@ -245,3 +245,9 @@ this file must stay short enough to read every session. Append historical narrat
 - Owner decision: free events publish on contact details only; PAN moved to the paid tier. Draft organisers now reach the dashboard (guard change) and can publish free events; Events and Registrations are open to all organisers.
 - GA-071 (organiser feature parity with Sportifi, phases 0-6) created and on the Task board. Phase 0 and Phase 1 built: event editor extras (media, FAQ, SEO, surveys, referral reward, links), per-event settings dialog, fees and add-ons (`eventCfg` in the demo store), edit route `/organiser/events/[id]/edit`.
 - Next: Phase 2 (coupons, participants tools, cancellations, runner requests). Public event page does not yet show the new editor fields.
+
+
+## 2026-12-16 update (remaining-work plan, waves 1 to 3)
+- Backend: audit-log read, ticket-type edit, participants add/import/export, team, staff KYC review (`STAFF_USER_IDS` env allowlist, fails closed), event-day marks, public rate limit (`PublicThrottleGuard`, `TRUST_PROXY`). Migrations 0030-0041 live; `supabase/pending/` SQL for `event_categories.is_active` and `event_day_*` was applied by the owner on 2026-12-16. New SQL goes to `supabase/pending/`, never `supabase/migrations/`.
+- Frontend: live workspace, ticket types, participant tools, audit, redemptions, team, `/staff/kyc`, public certificate and unsubscribe pages, live check-in desk, vitest.
+- Remote branches: `main` + `feat/implement-main-page-mockup` only. Open: owner sign-in test of every live screen; providers (payment, email/WhatsApp, storage); `UNSUBSCRIBE_SECRET` and `STAFF_USER_IDS` set in the backend `.env`.

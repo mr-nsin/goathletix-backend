@@ -6,9 +6,10 @@ import {
   PublicCertificatesController,
 } from './certificates.controller';
 import { CertificatesService } from './certificates.service';
+import { PublicThrottleModule } from '../../common/throttle/public-throttle.module';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, PublicThrottleModule],
   controllers: [CertificatesController, PublicCertificatesController],
   providers: [CertificatesService, OrganiserManagerGuard],
 })

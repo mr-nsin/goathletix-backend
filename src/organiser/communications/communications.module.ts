@@ -6,9 +6,10 @@ import {
   PublicUnsubscribeController,
 } from './communications.controller';
 import { CommunicationsService } from './communications.service';
+import { PublicThrottleModule } from '../../common/throttle/public-throttle.module';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, PublicThrottleModule],
   controllers: [CommunicationsController, PublicUnsubscribeController],
   providers: [CommunicationsService, OrganiserManagerGuard],
   exports: [CommunicationsService],

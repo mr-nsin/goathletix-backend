@@ -136,6 +136,32 @@ describe('OrganiserParticipantsService', () => {
     expect(filter).not.toContain('(');
   });
 
+  it("returns each ticket's form answers, defaulting to an empty object", async () => {
+    const row = {
+      id: 't1',
+      event_id: 'e1',
+      attendee_name: 'Asha',
+      price_inr: 100,
+      discount_inr: 0,
+      status: 'confirmed',
+      created_at: 'x',
+      events: { event_name: 'Run' },
+    };
+    const { supabase, argsOf } = supabaseWith(
+      ok([{ ...row, form_answers: { tshirt: 'M' } }, row], 2),
+    );
+    const result = await new OrganiserParticipantsService(supabase).list(
+      'org-1',
+      {},
+    );
+    expect(result.data.map((p) => p.form_answers)).toEqual([
+      { tshirt: 'M' },
+      {},
+    ]);
+    expect(result.data[0].name).toBe('Asha');
+    expect(argsOf('tickets', 'select')[0][0]).toContain('form_answers');
+  });
+
   it('does not check in an unpaid ticket', async () => {
     const { supabase, argsOf } = supabaseWith(
       ok({ id: 't1', status: 'reserved' }),

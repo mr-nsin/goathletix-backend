@@ -15,6 +15,13 @@ import { CertificatesModule } from './organiser/certificates/certificates.module
 import { CommunicationsModule } from './organiser/communications/communications.module';
 import { VerificationModule } from './organiser/verification/verification.module';
 import { RegistrationsAdminModule } from './organiser/registrations-admin/registrations-admin.module';
+import { AuditLogModule } from './organiser/audit/audit-log.module';
+import { TicketTypesModule } from './organiser/ticket-types/ticket-types.module';
+import { ParticipantsAdminModule } from './organiser/participants-admin/participants-admin.module';
+import { TeamModule } from './organiser/team/team.module';
+import { EventDayModule } from './organiser/event-day/event-day.module';
+import { StaffModule } from './staff/staff.module';
+import { PublicThrottleModule } from './common/throttle/public-throttle.module';
 
 @Module({
   imports: [
@@ -32,6 +39,13 @@ import { RegistrationsAdminModule } from './organiser/registrations-admin/regist
     CommunicationsModule,
     VerificationModule,
     RegistrationsAdminModule,
+    AuditLogModule,
+    TicketTypesModule,
+    ParticipantsAdminModule,
+    TeamModule,
+    EventDayModule,
+    StaffModule,
+    PublicThrottleModule,
   ],
   controllers: [AppController],
   providers: [AppService],

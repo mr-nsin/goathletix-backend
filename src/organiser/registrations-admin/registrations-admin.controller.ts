@@ -26,6 +26,7 @@ import {
   ValidateCouponDto,
 } from './dto/registrations-admin.dto';
 import { RegistrationsAdminService } from './registrations-admin.service';
+import { PublicThrottleGuard } from '../../common/throttle/public-throttle.guard';
 
 /** Organiser side: cancel, restore, decide change requests, coupon redemptions. */
 @Controller('organiser/:organizerId')
@@ -112,8 +113,9 @@ export class HolderRegistrationsController {
   }
 }
 
-/** Public: check a discount code for an event. No rate limit exists in this codebase yet. */
+/** Public: check a discount code for an event. Rate limited by PublicThrottleGuard. */
 @Controller('events/:eventId/coupons')
+@UseGuards(PublicThrottleGuard)
 export class PublicCouponController {
   constructor(private readonly coupons: CouponExtrasService) {}
 

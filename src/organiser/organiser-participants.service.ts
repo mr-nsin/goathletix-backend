@@ -22,7 +22,7 @@ import {
 } from './organiser-participants.logic';
 
 const LIST_COLUMNS =
-  'id, event_id, attendee_name, attendee_email, attendee_phone, attendee_gender, attendee_birth_year, bib_number, status, price_inr, discount_inr, checked_in_at, created_at, event_categories(label), events!inner(event_name, organizer_id)';
+  'id, event_id, attendee_name, attendee_email, attendee_phone, attendee_gender, attendee_birth_year, bib_number, status, price_inr, discount_inr, checked_in_at, created_at, form_answers, event_categories(label), events!inner(event_name, organizer_id)';
 const INSIGHT_COLUMNS =
   'status, price_inr, discount_inr, created_at, attendee_gender, attendee_birth_year, events!inner(organizer_id)';
 /** PostgREST returns at most this many rows per request. */
@@ -48,6 +48,7 @@ interface ListRow {
   discount_inr: number;
   checked_in_at: string | null;
   created_at: string;
+  form_answers: Record<string, unknown> | null;
   event_categories: { label: string } | null;
   events: { event_name: string };
 }
@@ -81,6 +82,7 @@ const toParticipant = (r: ListRow) => ({
   amountInr: Math.max(r.price_inr - r.discount_inr, 0),
   checkedInAt: r.checked_in_at,
   createdAt: r.created_at,
+  form_answers: r.form_answers ?? {},
 });
 
 /**

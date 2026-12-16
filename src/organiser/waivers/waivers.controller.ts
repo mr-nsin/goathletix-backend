@@ -19,6 +19,7 @@ import {
   UpdateWaiverDto,
 } from './dto/waiver.dto';
 import { WaiversService } from './waivers.service';
+import { PublicThrottleGuard } from '../../common/throttle/public-throttle.guard';
 
 @Controller('organiser/:organizerId')
 @UseGuards(SupabaseAuthGuard, OrganiserManagerGuard)
@@ -87,6 +88,7 @@ export class WaiversController {
 
 /** No login: a buyer reads the waiver text before paying. Only active waivers of published, non-private events. */
 @Controller('events/:eventId/waivers')
+@UseGuards(PublicThrottleGuard)
 export class PublicWaiversController {
   constructor(private readonly waivers: WaiversService) {}
 

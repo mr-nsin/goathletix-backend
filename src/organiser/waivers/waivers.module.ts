@@ -6,9 +6,10 @@ import {
   WaiversController,
 } from './waivers.controller';
 import { WaiversService } from './waivers.service';
+import { PublicThrottleModule } from '../../common/throttle/public-throttle.module';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, PublicThrottleModule],
   controllers: [WaiversController, PublicWaiversController],
   providers: [WaiversService, OrganiserManagerGuard],
 })

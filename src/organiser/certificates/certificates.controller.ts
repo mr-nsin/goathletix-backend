@@ -19,6 +19,7 @@ import {
   IssueCertificatesDto,
   UpdateCertificateTemplateDto,
 } from './dto/certificate.dto';
+import { PublicThrottleGuard } from '../../common/throttle/public-throttle.guard';
 
 @Controller('organiser/:organizerId')
 @UseGuards(SupabaseAuthGuard, OrganiserManagerGuard)
@@ -61,8 +62,9 @@ export class CertificatesController {
   }
 }
 
-/** No login. No throttler exists in this project yet, so this route is unlimited until one is added. */
+/** No login. Rate limited by PublicThrottleGuard (30 requests per minute per client). */
 @Controller('certificates')
+@UseGuards(PublicThrottleGuard)
 export class PublicCertificatesController {
   constructor(private readonly certificates: CertificatesService) {}
 

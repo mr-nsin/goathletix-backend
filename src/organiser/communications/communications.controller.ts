@@ -19,6 +19,7 @@ import {
   BroadcastsQueryDto,
   NotificationLogQueryDto,
 } from './dto/communications.dto';
+import { PublicThrottleGuard } from '../../common/throttle/public-throttle.guard';
 
 @Controller('organiser/:organizerId')
 @UseGuards(SupabaseAuthGuard, OrganiserManagerGuard)
@@ -83,6 +84,7 @@ export class CommunicationsController {
 
 /** No login. A GET with a side effect, as the brief asks: a mail scanner that prefetches the link will opt the person out. */
 @Controller('unsubscribe')
+@UseGuards(PublicThrottleGuard)
 export class PublicUnsubscribeController {
   constructor(private readonly comms: CommunicationsService) {}
 
