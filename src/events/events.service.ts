@@ -7,6 +7,18 @@ import {
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../supabase.service';
 import { GetEventsQueryDto } from './dto/get-events-query.dto';
+import {
+  DEDUPE_KEYS,
+  EVENT_EXTRAS_COLUMNS,
+  mergeUnique,
+  shapeDocumentItems,
+  shapeGalleryItems,
+  shapeInclusionExtras,
+  shapePrizeItems,
+  shapeScheduleItems,
+  shapeSponsorItems,
+  shapeVenueExtras,
+} from './event-page-extras';
 
 const EVENT_COLUMNS =
   'id, source_id, event_name, sport_type, description, slug, start_date, end_date, city, state, venue, distance_options, elevation_gain, difficulty, price_range, registration_url, registration_opens_at, registration_closes_at, poster_url, is_popular, age_categories, discipline_slugs, organizer_id, organizer_name, club_id, is_club_activity, interest_count, terrain, is_virtual, status, created_at, updated_at';
@@ -108,7 +120,7 @@ const ORGANIZER_0026_COLUMNS =
 /** Full select, or the pre-0026 base select used as the degraded fallback. */
 function buildDetailsSelect(includeMigration0026: boolean): string {
   return includeMigration0026
-    ? `${EVENT_COLUMNS}, ${EVENT_DETAIL_COLUMNS}, ${EVENT_DETAIL_0026_COLUMNS}, organizer:organizers(${ORGANIZER_BASE_COLUMNS}, ${ORGANIZER_0026_COLUMNS})`
+    ? `${EVENT_COLUMNS}, ${EVENT_DETAIL_COLUMNS}, ${EVENT_DETAIL_0026_COLUMNS}, ${EVENT_EXTRAS_COLUMNS}, organizer:organizers(${ORGANIZER_BASE_COLUMNS}, ${ORGANIZER_0026_COLUMNS})`
     : `${EVENT_COLUMNS}, ${EVENT_DETAIL_COLUMNS}, organizer:organizers(${ORGANIZER_BASE_COLUMNS})`;
 }
 
@@ -1013,11 +1025,30 @@ export class EventsService {
     );
 
     // The select is assembled from a column list, so supabase-js cannot infer the row type.
-    const { organizer, ...event } = row as unknown as Record<
-      string,
-      unknown
-    > & {
+    const {
+      organizer,
+      schedule_items,
+      sponsor_items,
+      prize_items,
+      document_items,
+      gallery_items,
+      venue_extras,
+      inclusion_extras,
+      ...event
+    } = row as unknown as Record<string, unknown> & {
       organizer?: unknown;
+    };
+
+    // GA-071: organiser-saved jsonb sections, merged into the relational sections (deduped).
+    const ticketTypes = shapeTicketTypes(ticketRows, todayInIst());
+    const extrasCtx = {
+      startDate: typeof event.start_date === 'string' ? event.start_date : null,
+      categoryIdByLabel: new Map(
+        ticketTypes.map((t) => [
+          String(t.label).trim().toLowerCase(),
+          String(t.id),
+        ]),
+      ),
     };
 
     const ratingCount = Number(event.rating_count ?? 0) || 0;
@@ -1035,8 +1066,12 @@ export class EventsService {
       data: {
         event,
         organizer: organizer ?? null,
-        ticket_types: shapeTicketTypes(ticketRows, todayInIst()),
-        media: shapeMedia(mediaRows),
+        ticket_types: ticketTypes,
+        media: mergeUnique(
+          shapeMedia(mediaRows),
+          shapeGalleryItems(gallery_items),
+          DEDUPE_KEYS.media,
+        ),
         faqs: [...faqRows]
           .sort(
             (a, b) =>
@@ -1044,22 +1079,53 @@ export class EventsService {
               compareNullsLast(a.created_at, b.created_at),
           )
           .map(({ question, answer }) => ({ question, answer })),
-        schedule: [...scheduleRows]
-          .sort(
-            (a, b) =>
-              compareNullsLast(a.starts_at, b.starts_at) ||
-              (a.sort_order ?? 0) - (b.sort_order ?? 0),
-          )
-          .map(({ title, starts_at, ends_at, notes }) => ({
-            title,
-            starts_at,
-            ends_at,
-            notes,
-          })),
-        sponsors: shapeSponsors(sponsorRows),
-        awards: awardsRows,
+        schedule: mergeUnique(
+          [...scheduleRows]
+            .sort(
+              (a, b) =>
+                compareNullsLast(a.starts_at, b.starts_at) ||
+                (a.sort_order ?? 0) - (b.sort_order ?? 0),
+            )
+            .map(
+              ({
+                title,
+                starts_at,
+                ends_at,
+                notes,
+              }): {
+                title: string;
+                starts_at: string | null;
+                ends_at: string | null;
+                notes: string | null;
+              } => ({ title, starts_at, ends_at, notes }),
+            ),
+          shapeScheduleItems(schedule_items, extrasCtx),
+          DEDUPE_KEYS.schedule,
+        ),
+        sponsors: mergeUnique(
+          shapeSponsors(sponsorRows) as {
+            name: string;
+            tier: string | null;
+            logo_url: string | null;
+            website_url: string | null;
+          }[],
+          shapeSponsorItems(sponsor_items),
+          DEDUPE_KEYS.sponsors,
+        ),
+        awards: mergeUnique(
+          awardsRows,
+          shapePrizeItems(prize_items, extrasCtx),
+          DEDUPE_KEYS.awards,
+        ),
         checkpoints: checkpointsRows,
-        resources: resourcesRows,
+        resources: mergeUnique(
+          resourcesRows,
+          shapeDocumentItems(document_items),
+          DEDUPE_KEYS.resources,
+        ),
+        // Additive keys with no relational equivalent (null when the organiser saved nothing).
+        venue_extras: shapeVenueExtras(venue_extras),
+        inclusion_extras: shapeInclusionExtras(inclusion_extras),
         offers: shapeOffers(offersRows),
         itinerary_days: itineraryRows,
         reviews: shapeReviews(reviewRows),
