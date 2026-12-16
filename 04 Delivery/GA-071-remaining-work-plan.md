@@ -19,7 +19,7 @@ Source: `goathletix-frontend/docs/22-organiser-status.md` "Pending". The code wi
 | 1 | Live event workspace at `/organiser/events/[id]` | frontend | `src/app/organiser/events/[id]`, workspace components | built, untested live |
 | 2 | Screens: audit log, coupon redemptions, ticket types edit, add and import participants, team and roles, staff review | frontend | `components/portal/live/*` | built, untested live |
 | 2 | Check-in desk uses the backend for live accounts; real saved answers in participant drawer | frontend + backend | check-in, participants | built, untested live |
-| 3 | Phone-width and dark-mode pass of check-in screens; viewport audit; full build; handoff and vault updates | frontend | QA | built, untested live |
+| 3 | Phone-width and dark-mode pass of check-in screens; viewport audit; full build; handoff and vault updates | frontend | QA | build done; audit in progress |
 
 ## Blocked on the owner (not built, listed so nothing is forgotten)
 
