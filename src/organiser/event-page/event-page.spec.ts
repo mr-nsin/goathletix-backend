@@ -172,6 +172,50 @@ describe('mapEventFields', () => {
   });
 });
 
+describe('registration, kit and certificate windows', () => {
+  it('maps calendar days to timestamps that keep the same UTC day', () => {
+    const { row } = mapEventFields({
+      registration_opens_on: '2027-01-01',
+      registration_closes_on: '2027-01-08',
+      kit_collection_opens_on: '2027-01-09',
+      kit_collection_closes_on: '2027-01-09',
+      certificate_available_on: '2027-01-12',
+    });
+    expect(row).toEqual({
+      registration_opens_at: '2027-01-01T06:00:00+05:30',
+      registration_closes_at: '2027-01-08T23:59:59+05:30',
+      bib_expo_opens_at: '2027-01-09T06:00:00+05:30',
+      bib_expo_closes_at: '2027-01-09T23:59:59+05:30',
+      certificate_available_at: '2027-01-12T06:00:00+05:30',
+    });
+    // 06:00 IST is 00:30 UTC and 23:59:59 IST is 18:29:59 UTC: same calendar day either way.
+    expect(row.registration_opens_at).toMatch(/^2027-01-01T/);
+  });
+
+  it('clears a column with an empty string and ignores absent keys', () => {
+    expect(mapEventFields({ certificate_available_on: '' }).row).toEqual({
+      certificate_available_at: null,
+    });
+    expect(mapEventFields({}).row).toEqual({});
+  });
+
+  it('validates the day format on the DTO', async () => {
+    expect(
+      await errorsOf(CreateEventDto, {
+        ...base,
+        registration_opens_on: '2027-01-01',
+        certificate_available_on: '',
+      }),
+    ).toEqual([]);
+    expect(
+      await errorsOf(CreateEventDto, {
+        ...base,
+        registration_opens_on: '2027-01-01T10:00:00Z',
+      }),
+    ).toContain('registration_opens_on');
+  });
+});
+
 describe('mapCategory', () => {
   it('maps form values to live event_categories columns', () => {
     expect(

@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
+import { isMissingColumn } from '../event-page/event-page.logic';
 import {
   DivisionsDto,
   FeesDto,
@@ -39,6 +40,7 @@ const SETTINGS_DEFAULTS: Row = {
   allow_cancellation: false,
   refund_on_cancel: false,
   cancellation_rules: [],
+  event_day_stations: [],
   allow_offline_registration: true,
   allow_bulk_upload: false,
   allow_coupons: true,
@@ -64,6 +66,17 @@ const SETTINGS_MAP: Record<string, string> = {
   notifySms: 'notify_sms',
   notifyWhatsapp: 'notify_whatsapp',
   editLockedAt: 'edit_locked_at',
+  eventDayStations: 'event_day_stations',
+};
+
+/** Columns that exist only once supabase/pending/*_event_form_fields.sql is applied. */
+const PENDING_SETTINGS = ['event_day_stations'];
+const PENDING_FORM = ['show_if'];
+
+const without = (row: Row, keys: string[]): Row => {
+  const rest = { ...row };
+  for (const k of keys) delete rest[k];
+  return rest;
 };
 
 const DESIGN_MAP: Record<string, string> = {
@@ -145,7 +158,12 @@ export class EventConfigService {
         refund_pct: r.refundPct,
       }));
     }
-    const saved = await this.upsertOne('event_settings', row, 'event_id');
+    const saved = await this.upsertOne(
+      'event_settings',
+      row,
+      'event_id',
+      PENDING_SETTINGS,
+    );
     await this.audit(organizerId, eventId, userId, 'settings.update', saved);
     return saved;
   }
@@ -485,6 +503,17 @@ export class EventConfigService {
         );
       }
     }
+    const keys = new Set(dto.fields.map((f) => f.fieldKey));
+    for (const f of dto.fields) {
+      if (
+        f.showIf &&
+        (f.showIf.fieldKey === f.fieldKey || !keys.has(f.showIf.fieldKey))
+      ) {
+        throw new BadRequestException(
+          `${f.fieldKey}: showIf must name another question of this form`,
+        );
+      }
+    }
     const categoryIds = [
       ...new Set(
         dto.fields.map((f) => f.categoryId).filter((c): c is string => !!c),
@@ -517,6 +546,14 @@ export class EventConfigService {
       semantic: f.semantic ?? null,
       max_items: f.maxItems ?? null,
       is_sensitive: f.isSensitive ?? false,
+      // Null for a question without a rule, so removing a rule clears it. Dropped on retry while the column is missing.
+      show_if: f.showIf
+        ? {
+            field_key: f.showIf.fieldKey,
+            op: f.showIf.op,
+            value: f.showIf.value,
+          }
+        : null,
       sort_order: n,
     }));
     const saved = await this.replaceSet(
@@ -524,6 +561,7 @@ export class EventConfigService {
       eventId,
       rows,
       'event_id,field_key',
+      PENDING_FORM,
     );
     await this.audit(organizerId, eventId, userId, 'form.update', {
       count: saved.length,
@@ -571,16 +609,24 @@ export class EventConfigService {
     return data ?? [];
   }
 
+  /** `pending` names columns that may not exist yet: one retry without them, so the rest is still saved. */
   private async upsertOne(
     table: string,
     row: Row,
     onConflict: string,
+    pending: string[] = [],
   ): Promise<Row> {
-    const { data, error } = (await this.supabase.client
-      .from(table)
-      .upsert(row, { onConflict })
-      .select()
-      .single()) as Res<Row>;
+    const run = (r: Row) =>
+      this.supabase.client
+        .from(table)
+        .upsert(r, { onConflict })
+        .select()
+        .single() as unknown as Promise<Res<Row>>;
+    let { data, error } = await run(row);
+    if (isMissingColumn(error) && pending.some((k) => k in row)) {
+      this.logger.warn(`${table}: pending column missing: ${error?.message}`);
+      ({ data, error } = await run(without(row, pending)));
+    }
     if (error) this.fail(`put ${table}`, error);
     return data;
   }
@@ -595,13 +641,20 @@ export class EventConfigService {
     eventId: string,
     rows: Row[],
     onConflict: string,
+    pending: string[] = [],
   ): Promise<Row[]> {
     let saved: Row[] = [];
     if (rows.length > 0) {
-      const { data, error } = await this.supabase.client
-        .from(table)
-        .upsert(rows, { onConflict })
-        .select();
+      const run = (r: Row[]) =>
+        this.supabase.client
+          .from(table)
+          .upsert(r, { onConflict })
+          .select() as unknown as Promise<Res<Row[] | null>>;
+      let { data, error } = await run(rows);
+      if (isMissingColumn(error) && pending.some((k) => k in rows[0])) {
+        this.logger.warn(`${table}: pending column missing: ${error?.message}`);
+        ({ data, error } = await run(rows.map((r) => without(r, pending))));
+      }
       if (error) this.fail(`put ${table}`, error);
       saved = this.sorted(data, 'sort_order');
     }

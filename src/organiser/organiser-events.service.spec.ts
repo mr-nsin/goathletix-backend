@@ -262,6 +262,161 @@ describe('OrganiserEventsService', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it('rejects an early-bird price that ends before it starts, or a window that closes before it opens', async () => {
+      const { service } = serviceWith();
+      await expect(
+        service.create('o1', 'u1', {
+          ...input,
+          early_bird: [
+            {
+              category_label: '10K',
+              price_inr: 1,
+              valid_from: '2026-12-31',
+              valid_until: '2026-12-01',
+            },
+          ],
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        service.create('o1', 'u1', {
+          ...input,
+          registration_opens_on: '2027-01-05',
+          registration_closes_on: '2027-01-01',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('stores the early-bird start date', async () => {
+      const { service, argsOf } = serviceWith(
+        ok({ id: 'e1' }),
+        ok([{ id: 'c1', label: '10K' }]),
+        ok(null),
+      );
+      await service.create('o1', 'u1', {
+        ...input,
+        early_bird: [
+          {
+            category_label: '10K',
+            price_inr: 600,
+            valid_from: '2026-11-01',
+            valid_until: '2026-12-01',
+          },
+        ],
+      });
+      expect(argsOf('event_price_tiers', 'insert')[0][0]).toMatchObject([
+        { valid_from: '2026-11-01', valid_until: '2026-12-01' },
+      ]);
+    });
+
+    describe('editing early-bird tiers', () => {
+      const draft = (extra: object = {}) =>
+        ok({
+          id: 'e1',
+          publication_status: 'draft',
+          event_categories: [{ id: 'c1', label: '10K' }],
+          ...extra,
+        });
+      const tier = {
+        category_label: '10K',
+        price_inr: 500,
+        valid_from: '2026-11-01',
+        valid_until: '2026-12-01',
+      };
+
+      it('inserts the new tiers first, then removes only the old ones', async () => {
+        const { service, argsOf } = serviceWith(
+          draft(), // draft()
+          ok([{ id: 'c1', label: '10K' }]), // categoryIds
+          ok([{ id: 't-old' }]), // old tier ids
+          ok(null), // insert
+          ok(null), // delete
+          draft(), // get()
+        );
+        await service.update('o1', 'e1', { early_bird: [tier] });
+        const order = [
+          ...argsOf('event_price_tiers', 'select').map(() => 'select'),
+          ...argsOf('event_price_tiers', 'insert').map(() => 'insert'),
+          ...argsOf('event_price_tiers', 'delete').map(() => 'delete'),
+        ];
+        expect(order).toEqual(['select', 'insert', 'delete']);
+        expect(argsOf('event_price_tiers', 'insert')[0][0]).toMatchObject([
+          { category_id: 'c1', valid_from: '2026-11-01', price_inr: 500 },
+        ]);
+        expect(argsOf('event_price_tiers', 'in')).toContainEqual([
+          'id',
+          ['t-old'],
+        ]);
+      });
+
+      it('keeps the saved tiers when the new ones are rejected', async () => {
+        const { service, argsOf } = serviceWith(
+          draft(),
+          ok([{ id: 'c1', label: '10K' }]),
+          ok([{ id: 't-old' }]),
+          fail('23514'),
+        );
+        await expect(
+          service.update('o1', 'e1', { early_bird: [tier] }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(argsOf('event_price_tiers', 'delete')).toHaveLength(0);
+      });
+
+      it('an empty list removes every tier and inserts nothing', async () => {
+        const { service, argsOf } = serviceWith(
+          draft(),
+          ok([{ id: 'c1', label: '10K' }]),
+          ok([{ id: 't-old' }]),
+          ok(null),
+          draft(),
+        );
+        await service.update('o1', 'e1', { early_bird: [] });
+        expect(argsOf('event_price_tiers', 'insert')).toHaveLength(0);
+        expect(argsOf('event_price_tiers', 'delete')).toHaveLength(1);
+      });
+
+      it('validates before writing anything: unknown ticket type or reversed dates', async () => {
+        const { service, argsOf } = serviceWith(draft());
+        await expect(
+          service.update('o1', 'e1', {
+            city: 'Pune',
+            early_bird: [{ ...tier, category_label: '42K' }],
+          }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(argsOf('events', 'update')).toHaveLength(0);
+        const second = serviceWith(draft());
+        await expect(
+          second.service.update('o1', 'e1', {
+            early_bird: [{ ...tier, valid_until: '2026-10-01' }],
+          }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      });
+
+      it('accepts a tier for a ticket type renamed in the same request', async () => {
+        const { service } = serviceWith(
+          draft(),
+          ok([{ id: 'c1' }]), // select id after update
+          ok([{ label: 'Half', price_inr: 900 }]), // refreshRange
+          ok(null), // events update
+          ok([{ id: 'c1', label: 'Half' }]), // categoryIds
+          ok([]), // old tiers
+          ok(null), // insert
+          draft(),
+        );
+        await expect(
+          service.update('o1', 'e1', {
+            categories: [
+              {
+                id: '4a3f1c3e-7d4b-4d57-9d5e-1f6f5c2a9b10',
+                label: 'Half',
+                price_inr: 900,
+              },
+            ],
+            early_bird: [{ ...tier, category_label: 'Half' }],
+          }),
+        ).resolves.toBeDefined();
+      });
+    });
+
     it('edits a ticket type only inside the event, and 404s on a foreign id', async () => {
       const draft = ok({ id: 'e1', publication_status: 'draft' });
       const { service, argsOf } = serviceWith(draft, ok([]));

@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -19,6 +20,7 @@ import {
 } from 'class-validator';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
+const STATION_KEY = /^[a-z][a-z_]{1,23}$/;
 const FIELD_KEY = /^[a-z][a-z0-9_]{1,40}$/;
 
 export const FEE_KINDS = ['custom_fee', 'addon'] as const;
@@ -72,6 +74,14 @@ export class SettingsDto {
   @IsOptional() @IsBoolean() notifyEmail?: boolean;
   @IsOptional() @IsBoolean() notifySms?: boolean;
   @IsOptional() @IsBoolean() notifyWhatsapp?: boolean;
+
+  /** Event-day stations this event runs (check-in, kit, medal, refreshments, ...). Needs supabase/pending/*_event_form_fields.sql. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @ArrayUnique()
+  @Matches(STATION_KEY, { each: true })
+  eventDayStations?: string[];
 
   /** null clears the lock. */
   @ValidateIf((_, v) => v !== undefined && v !== null)
@@ -183,6 +193,13 @@ export class NumberSchemeDto {
   @IsOptional() @IsIn(['card', 'large']) cardSize?: string;
 }
 
+/** Show a question only when an earlier question has (or lacks) a given answer. Stored in `event_form_fields.show_if`. */
+export class ShowIfDto {
+  @Matches(FIELD_KEY) fieldKey!: string;
+  @IsIn(['is', 'isnot']) op!: 'is' | 'isnot';
+  @IsString() @MaxLength(100) value!: string;
+}
+
 export class FormFieldDto {
   @Matches(FIELD_KEY) fieldKey!: string;
   @IsString() @Length(1, 200) label!: string;
@@ -201,6 +218,10 @@ export class FormFieldDto {
   @ValidateIf((_, v) => v !== undefined && v !== null)
   @IsUUID()
   categoryId?: string | null;
+  @ValidateIf((_, v) => v !== undefined && v !== null)
+  @ValidateNested()
+  @Type(() => ShowIfDto)
+  showIf?: ShowIfDto | null;
 }
 
 export class FormDto {

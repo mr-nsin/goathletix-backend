@@ -444,6 +444,158 @@ describe('ticket design and number scheme', () => {
   });
 });
 
+const missingColumn = { code: '42703', message: 'column does not exist' };
+
+describe('pending columns (event_form_fields.sql)', () => {
+  /** First write names a missing column; the retry succeeds. */
+  const retrying = (table: string) => {
+    let writes = 0;
+    return (t: string, ops: [string, unknown[]][]) => {
+      if (t === table && ops.some(([op]) => op === 'upsert')) {
+        writes += 1;
+        if (writes === 1) return { data: null, error: missingColumn };
+        const arg = ops.find(([op]) => op === 'upsert')![1][0];
+        const rows = (Array.isArray(arg) ? arg : [arg]) as object[];
+        return {
+          data: Array.isArray(arg)
+            ? rows.map((r, i) => ({ id: `id-${i}`, ...r }))
+            : { id: 'id-0', ...rows[0] },
+          error: null,
+        };
+      }
+      return owned(t, ops);
+    };
+  };
+  const upserts = (calls: Call[], table: string) =>
+    calls
+      .filter((c) => c.table === table)
+      .flatMap((c) => c.ops.filter(([op]) => op === 'upsert'))
+      .map(([, args]) => args[0]);
+
+  it('saves event-day stations as event_day_stations', async () => {
+    const { svc, calls } = build();
+    await svc.putSettings(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(SettingsDto, { eventDayStations: ['checkin', 'kit'] }),
+    );
+    expect(upserts(calls, 'event_settings')[0]).toMatchObject({
+      event_id: EVT,
+      event_day_stations: ['checkin', 'kit'],
+    });
+  });
+
+  it('retries the settings without the station column, so the rest is kept', async () => {
+    const { svc, calls } = build(retrying('event_settings'));
+    const saved = await svc.putSettings(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(SettingsDto, {
+        showRemaining: true,
+        eventDayStations: ['checkin'],
+      }),
+    );
+    const writes = upserts(calls, 'event_settings');
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toEqual({ event_id: EVT, show_remaining: true });
+    expect(saved).not.toHaveProperty('event_day_stations');
+  });
+
+  it('does not retry a settings write that sent no pending column', async () => {
+    const { svc, calls } = build(retrying('event_settings'));
+    await expect(
+      svc.putSettings(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(SettingsDto, { showRemaining: true }),
+      ),
+    ).rejects.toThrow();
+    expect(upserts(calls, 'event_settings')).toHaveLength(1);
+  });
+
+  it('validates station slugs', async () => {
+    expect(
+      await errorsOf(SettingsDto, { eventDayStations: ['checkin', 'kit'] }),
+    ).toBe(0);
+    expect(
+      await errorsOf(SettingsDto, { eventDayStations: ['Bad Slug'] }),
+    ).toBeGreaterThan(0);
+    expect(
+      await errorsOf(SettingsDto, { eventDayStations: ['kit', 'kit'] }),
+    ).toBeGreaterThan(0);
+  });
+
+  const q = (fieldKey: string, extra: object = {}) => ({
+    fieldKey,
+    label: fieldKey,
+    fieldType: 'text',
+    ...extra,
+  });
+
+  it('stores a show-if rule on the question, and null when there is none', async () => {
+    const { svc, calls } = build();
+    await svc.putForm(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(FormDto, {
+        fields: [
+          q('level'),
+          q('partner', {
+            showIf: { fieldKey: 'level', op: 'is', value: 'Doubles' },
+          }),
+        ],
+      }),
+    );
+    const rows = upserts(calls, 'event_form_fields')[0] as {
+      show_if: unknown;
+    }[];
+    expect(rows[0].show_if).toBeNull();
+    expect(rows[1].show_if).toEqual({
+      field_key: 'level',
+      op: 'is',
+      value: 'Doubles',
+    });
+  });
+
+  it('retries the form without show_if when the column is missing', async () => {
+    const { svc, calls } = build(retrying('event_form_fields'));
+    const saved = await svc.putForm(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(FormDto, {
+        fields: [
+          q('level'),
+          q('partner', {
+            showIf: { fieldKey: 'level', op: 'isnot', value: 'Solo' },
+          }),
+        ],
+      }),
+    );
+    const writes = upserts(calls, 'event_form_fields') as object[][];
+    expect(writes).toHaveLength(2);
+    expect(writes[1][1]).not.toHaveProperty('show_if');
+    expect(writes[1][1]).toHaveProperty('field_key', 'partner');
+    expect(saved[1]).not.toHaveProperty('show_if');
+  });
+
+  it('refuses a show-if that names itself or a question that is not in the form', async () => {
+    const { svc } = build();
+    for (const fields of [
+      [q('a', { showIf: { fieldKey: 'a', op: 'is', value: 'x' } })],
+      [q('a', { showIf: { fieldKey: 'zzz', op: 'is', value: 'x' } })],
+    ]) {
+      await expect(
+        svc.putForm(ORG, EVT, USER, dtoOf(FormDto, { fields })),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+});
+
 describe('form', () => {
   const field = (extra: object = {}) => ({
     fieldKey: 'dob',

@@ -97,6 +97,21 @@ const PASSTHROUGH = [
   'noindex',
 ] as const;
 
+/**
+ * Calendar day -> timestamptz columns. The organiser picks a day, not an instant: a window opens at 06:00 IST and
+ * closes at 23:59:59 IST of its day. Both are the same calendar day in UTC, so the frontend can read the day back by
+ * splitting the returned string (`.split('T')[0]`) with no timezone shift.
+ */
+export const WINDOW_COLUMNS: readonly [string, string, 'start' | 'end'][] = [
+  ['registration_opens_on', 'registration_opens_at', 'start'],
+  ['registration_closes_on', 'registration_closes_at', 'end'],
+  ['kit_collection_opens_on', 'bib_expo_opens_at', 'start'],
+  ['kit_collection_closes_on', 'bib_expo_closes_at', 'end'],
+  ['certificate_available_on', 'certificate_available_at', 'start'],
+];
+export const dayToTimestamp = (day: string, edge: 'start' | 'end') =>
+  `${day}${edge === 'start' ? 'T06:00:00+05:30' : 'T23:59:59+05:30'}`;
+
 const AMENITY_DB = new Set([
   'parking',
   'baggage_counter',
@@ -198,6 +213,12 @@ export function mapEventFields(fields: Row): MappedEvent {
     unsupported.push('ticketing_mode');
   } else if (has('ticketing_mode')) {
     row.ticketing_mode = fields.ticketing_mode;
+  }
+
+  for (const [key, column, edge] of WINDOW_COLUMNS) {
+    if (!has(key)) continue;
+    const day = String(fields[key]).trim();
+    row[column] = day ? dayToTimestamp(day, edge) : null;
   }
 
   const extras: Row | null = has('inclusion_extras')

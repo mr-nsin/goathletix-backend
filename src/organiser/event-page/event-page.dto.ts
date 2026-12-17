@@ -32,6 +32,8 @@ export const trim = () =>
 
 /** Calendar date, never a timestamp: events do not shift with the viewer's timezone. */
 export const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** Calendar date, or empty to clear the column. */
+export const DATE_OR_EMPTY = /^$|^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 /** 24-hour wall-clock time, no timezone. */
 export const CLOCK = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 /** http(s) link, or empty to clear the field. Data URLs are rejected: upload the image first. */
@@ -195,6 +197,13 @@ export class EventPageFieldsDto {
   @ValidateNested({ each: true })
   @Type(() => GalleryItemDto)
   gallery_items?: GalleryItemDto[]; // (pending)
+
+  // registration, kit collection and certificate windows: calendar days, stored as timestamptz (see WINDOW_COLUMNS)
+  @Optional() @Matches(DATE_OR_EMPTY) registration_opens_on?: string; // -> registration_opens_at
+  @Optional() @Matches(DATE_OR_EMPTY) registration_closes_on?: string; // -> registration_closes_at
+  @Optional() @Matches(DATE_OR_EMPTY) kit_collection_opens_on?: string; // -> bib_expo_opens_at
+  @Optional() @Matches(DATE_OR_EMPTY) kit_collection_closes_on?: string; // -> bib_expo_closes_at
+  @Optional() @Matches(DATE_OR_EMPTY) certificate_available_on?: string; // -> certificate_available_at
 
   // ticketing
   @Optional() @IsIn(['platform', 'external', 'none']) ticketing_mode?:
