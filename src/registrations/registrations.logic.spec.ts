@@ -186,6 +186,102 @@ describe('buildAnswers', () => {
   });
 });
 
+describe('buildAnswers: show only if (server side)', () => {
+  const fields = [
+    field({
+      id: 'f1',
+      field_key: 'diet',
+      label: 'Diet',
+      field_type: 'select',
+      options: ['Veg', 'Other'],
+    }),
+    field({
+      id: 'f2',
+      field_key: 'diet_note',
+      label: 'Diet note',
+      is_required: true,
+      show_if: { field_key: 'diet', op: 'is', value: ' other ' },
+    }),
+  ];
+  it('skips the required check and drops the answer when the rule is not met', () => {
+    const r = buildAnswers(fields, 'c1', { diet: 'Veg', diet_note: 'sneaky' });
+    expect(r.errors).toEqual([]);
+    expect(r.rows.map((x) => x.field_key)).toEqual(['diet']);
+  });
+  it('requires and keeps the answer when the rule is met', () => {
+    expect(buildAnswers(fields, 'c1', { diet: 'Other' }).errors).toEqual([
+      'Diet note: required',
+    ]);
+    const r = buildAnswers(fields, 'c1', { diet: 'Other', diet_note: 'nuts' });
+    expect(r.rows.map((x) => x.field_key)).toEqual(['diet', 'diet_note']);
+  });
+  it('ignores a rule on a missing, forward or own field', () => {
+    const f = [
+      field({
+        id: 'a',
+        field_key: 'aa',
+        is_required: true,
+        show_if: { field_key: 'gone', op: 'is', value: 'x' },
+      }),
+      field({
+        id: 'b',
+        field_key: 'bb',
+        is_required: true,
+        show_if: { field_key: 'cc', op: 'is', value: 'x' },
+      }),
+      field({
+        id: 'c',
+        field_key: 'cc',
+        is_required: true,
+        show_if: { field_key: 'cc', op: 'is', value: 'x' },
+      }),
+    ];
+    expect(buildAnswers(f, 'c1', {}).errors).toHaveLength(3);
+  });
+  it('does not let a built-in key smuggle in a hidden question', () => {
+    const f = [
+      field({ id: 'a', field_key: 'aa' }),
+      field({
+        id: 'b',
+        field_key: 'city',
+        show_if: { field_key: 'aa', op: 'is', value: 'x' },
+      }),
+    ];
+    expect(
+      buildAnswers(f, 'c1', { aa: 'y', city: 'Pune' }).rows.map(
+        (r) => r.field_key,
+      ),
+    ).toEqual(['aa']);
+  });
+});
+
+describe('buildAnswers: per type validation', () => {
+  const one = (over: Partial<FormFieldRow>, v: unknown) =>
+    buildAnswers([field({ field_key: 'q', label: 'Q', ...over })], 'c1', {
+      q: v,
+    });
+  it('number honours min and max kept in options, and rejects text', () => {
+    const o = { field_type: 'number', options: ['min=5', 'max=10'] };
+    expect(one(o, '7').rows[0].value_json).toBe(7);
+    expect(one(o, '4').errors[0]).toMatch(/at least 5/);
+    expect(one(o, 11).errors[0]).toMatch(/at most 10/);
+    expect(one(o, 'abc').errors[0]).toMatch(/number/);
+  });
+  it('phone takes 10 digits with an optional +91', () => {
+    expect(one({ field_type: 'phone' }, '+91 98765 43210').errors).toEqual([]);
+    expect(one({ field_type: 'phone' }, '5876543210').errors).toHaveLength(1);
+    expect(one({ field_type: 'phone' }, '98765').errors).toHaveLength(1);
+  });
+  it('blood group accepts the eight groups and nothing else', () => {
+    expect(one({ field_type: 'blood_group' }, 'AB-').errors).toEqual([]);
+    expect(one({ field_type: 'blood_group' }, 'Z+').errors).toHaveLength(1);
+  });
+  it('date must be a real calendar date', () => {
+    expect(one({ field_type: 'date' }, '2026-02-30').errors).toHaveLength(1);
+    expect(one({ field_type: 'date' }, '2026-02-20').errors).toEqual([]);
+  });
+});
+
 describe('QR code', () => {
   it('makes a fresh 128-bit token each time and a versioned payload', () => {
     const a = newQrToken();

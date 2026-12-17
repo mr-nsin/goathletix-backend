@@ -497,6 +497,14 @@ export class EventConfigService {
           `${f.fieldKey}: roster needs fieldType textarea and maxItems 2-30`,
         );
       }
+      if (
+        f.fieldType === 'number' &&
+        (f.options ?? []).some((o) => !/^(min|max)=-?\d+(\.\d+)?$/.test(o))
+      ) {
+        throw new BadRequestException(
+          `${f.fieldKey}: a number question only takes min=N and max=N limits`,
+        );
+      }
       if (!f.semantic && f.maxItems != null) {
         throw new BadRequestException(
           `${f.fieldKey}: maxItems is only valid with semantic roster`,

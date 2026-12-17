@@ -630,6 +630,65 @@ describe('form', () => {
     expect(rows[1].max_items).toBe(5);
   });
 
+  it('keeps the key when a question is renamed, and saves every type exactly', async () => {
+    const { svc, calls } = build();
+    await svc.putForm(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(FormDto, {
+        fields: [
+          field({
+            fieldKey: 'age',
+            label: 'Your age (renamed)',
+            fieldType: 'number',
+            options: ['min=5', 'max=90'],
+          }),
+          field({ fieldKey: 'mobile', label: 'Mobile', fieldType: 'phone' }),
+          field({
+            fieldKey: 'blood',
+            label: 'Blood group',
+            fieldType: 'blood_group',
+          }),
+          field({ fieldKey: 'born', label: 'Born', fieldType: 'date' }),
+        ],
+      }),
+    );
+    const up = calls
+      .find((c) => c.table === 'event_form_fields')!
+      .ops.find(([op]) => op === 'upsert')!;
+    const rows = up[1][0] as {
+      field_key: string;
+      label: string;
+      field_type: string;
+      options: string[] | null;
+    }[];
+    expect(rows.map((r) => [r.field_key, r.field_type])).toEqual([
+      ['age', 'number'],
+      ['mobile', 'phone'],
+      ['blood', 'blood_group'],
+      ['born', 'date'],
+    ]);
+    expect(rows[0].label).toBe('Your age (renamed)');
+    expect(rows[0].options).toEqual(['min=5', 'max=90']);
+    // the upsert conflicts on (event_id, field_key): same key means the same row, so earlier answers stay attached
+    expect(up[1][1]).toMatchObject({ onConflict: 'event_id,field_key' });
+  });
+
+  it('refuses free text as a number limit', async () => {
+    const { svc } = build();
+    await expect(
+      svc.putForm(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(FormDto, {
+          fields: [field({ fieldType: 'number', options: ['lots'] })],
+        }),
+      ),
+    ).rejects.toThrow(/min=N/);
+  });
+
   it('enforces the semantic rules of migration 0038', async () => {
     const { svc } = build();
     const bad = [

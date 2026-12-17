@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../supabase.service';
+import { isMissingColumn } from '../organiser/event-page/event-page.logic';
 import { GetEventsQueryDto } from './dto/get-events-query.dto';
 import {
   DEDUPE_KEYS,
@@ -208,6 +209,8 @@ export function toAuthorName(fullName: string | null | undefined): string {
 // sort_order ties and is dropped from the output.
 const FORM_FIELD_SELECT =
   'id, category_id, field_key, label, field_type, options, is_required, help_text, sort_order, created_at';
+// show_if exists only once supabase/pending/20261216000004_event_form_fields.sql is applied: asked first, then retried without it.
+const FORM_FIELD_SELECT_SHOW_IF = `${FORM_FIELD_SELECT}, show_if`;
 
 export interface FormFieldRow {
   id: string;
@@ -220,6 +223,7 @@ export interface FormFieldRow {
   help_text: string | null;
   sort_order: number | null;
   created_at: string | null;
+  show_if?: { field_key?: unknown; op?: unknown; value?: unknown } | null;
 }
 
 /** options is jsonb: accept string[] or {label|value}[]; anything else becomes null. */
@@ -255,7 +259,21 @@ export function shapeFormFields(rows: FormFieldRow[]) {
       options: coerceFieldOptions(r.options),
       is_required: r.is_required,
       help_text: r.help_text,
+      show_if: shapeShowIf(r.show_if),
     }));
+}
+
+/** {field_key, op: 'is' | 'isnot', value} or null; a malformed stored rule is left out rather than half-sent. */
+export function shapeShowIf(
+  rule: FormFieldRow['show_if'],
+): { field_key: string; op: 'is' | 'isnot'; value: string } | null {
+  if (!rule || typeof rule !== 'object' || typeof rule.field_key !== 'string')
+    return null;
+  return {
+    field_key: rule.field_key,
+    op: rule.op === 'isnot' ? 'isnot' : 'is',
+    value: typeof rule.value === 'string' ? rule.value : '',
+  };
 }
 
 export function shapeReviews(rows: ReviewRow[]) {
@@ -992,13 +1010,21 @@ export class EventsService {
             .limit(REVIEW_DISTRIBUTION_CAP),
       ),
       // GA-065: public-read registration form config (migration 0022).
-      this.safeChildRows<FormFieldRow>('findDetails:event_form_fields', () =>
-        client
-          .from('event_form_fields')
-          .select(FORM_FIELD_SELECT)
-          .eq('event_id', id)
-          .order('sort_order', { ascending: true, nullsFirst: false })
-          .order('created_at', { ascending: true }),
+      this.safeChildRows<FormFieldRow>(
+        'findDetails:event_form_fields',
+        async () => {
+          const run = (cols: string) =>
+            client
+              .from('event_form_fields')
+              .select(cols)
+              .eq('event_id', id)
+              .order('sort_order', { ascending: true, nullsFirst: false })
+              .order('created_at', { ascending: true });
+          const first = await run(FORM_FIELD_SELECT_SHOW_IF);
+          return first.error && isMissingColumn(first.error)
+            ? run(FORM_FIELD_SELECT)
+            : first;
+        },
       ),
     ]);
 

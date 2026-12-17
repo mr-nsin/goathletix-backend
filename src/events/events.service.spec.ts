@@ -1199,6 +1199,7 @@ describe('EventsService.findDetails form_fields (GA-065)', () => {
       options: ['A+', 'B+'],
       is_required: true,
       help_text: null,
+      show_if: null,
     });
     expect(data.form_fields[1].options).toEqual(['S', 'M']);
     expect(data.form_fields[2].options).toBeNull();
@@ -1207,6 +1208,59 @@ describe('EventsService.findDetails form_fields (GA-065)', () => {
       ?.calls.filter((c) => c.method === 'eq')
       .map((c) => [c.args[0], c.args[1]]);
     expect(eqs).toEqual([['event_id', EVENT_ID]]);
+  });
+
+  it('returns show_if per field, dropping a malformed rule', async () => {
+    const { service } = make([
+      field('a', {
+        show_if: { field_key: 'k_b', op: 'isnot', value: 'No' },
+      }),
+      field('b', { show_if: { op: 'is' } }),
+    ]);
+    const { data } = await service.findDetails(EVENT_ID);
+    expect(data.form_fields[0].show_if).toEqual({
+      field_key: 'k_b',
+      op: 'isnot',
+      value: 'No',
+    });
+    expect(data.form_fields[1].show_if).toBeNull();
+  });
+
+  it('retries without show_if while the column is missing', async () => {
+    const selects: string[] = [];
+    const client = {
+      from: (table: string) => {
+        const builder = new FakeQueryBuilder();
+        if (table === 'events') {
+          builder.single = { id: EVENT_ID, organizer: null };
+        } else if (table === 'event_form_fields') {
+          const orig = builder.select.bind(builder) as (
+            ...a: unknown[]
+          ) => FakeQueryBuilder;
+          builder.select = (...args: unknown[]): FakeQueryBuilder => {
+            selects.push(String(args[0]));
+            return orig(...args);
+          };
+          const withRule = selects.length === 0;
+          builder.result = withRule
+            ? {
+                data: null as never,
+                count: 0,
+                error: {
+                  code: '42703',
+                  message: 'column show_if does not exist',
+                },
+              }
+            : { data: [field('a', {})] as never, count: 0, error: null };
+        }
+        return builder;
+      },
+    } as unknown as SupabaseService['client'];
+    const { data } = await new EventsService({ client }).findDetails(EVENT_ID);
+    expect(selects.filter((c) => c.includes('is_required'))).toHaveLength(2);
+    expect(selects[selects.length - 1]).not.toContain('show_if');
+    expect(data.form_fields.map((f) => f.id)).toEqual(['a']);
+    expect(data.form_fields[0].show_if).toBeNull();
   });
 
   it('returns [] when the form fields fetch fails', async () => {

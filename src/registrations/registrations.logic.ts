@@ -1,5 +1,6 @@
 import { randomBytes } from 'crypto';
 import { encode } from 'uqr';
+import { visibleKeys, type ShowRule } from './show-if';
 
 /**
  * The pure rules of a registration: what a seat costs today, how old a participant is on event day, which answers are kept and how
@@ -103,6 +104,20 @@ export interface FormFieldRow {
   field_type: string;
   options: unknown;
   is_required: boolean;
+  /** {field_key, op, value} from event_form_fields.show_if (null or absent: always shown). */
+  show_if?: { field_key?: unknown; op?: unknown; value?: unknown } | null;
+}
+
+/** The rule of a form field in the shared evaluator's shape, or null when it carries none (or a malformed one). */
+export function ruleOf(f: FormFieldRow): ShowRule | null {
+  const r = f.show_if;
+  if (!r || typeof r !== 'object' || typeof r.field_key !== 'string')
+    return null;
+  return {
+    key: r.field_key,
+    op: r.op === 'isnot' ? 'isnot' : 'is',
+    value: typeof r.value === 'string' ? r.value : '',
+  };
 }
 
 export interface AnswerRow {
@@ -169,6 +184,37 @@ export const isSensitive = (key: string, type: string): boolean =>
 const MAX_TEXT = 600;
 const MAX_ANSWERS = 60;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export const BLOOD_GROUPS = [
+  'A+',
+  'A-',
+  'B+',
+  'B-',
+  'AB+',
+  'AB-',
+  'O+',
+  'O-',
+  'Not sure',
+];
+
+/** A number question keeps its limits in `options` as "min=0" / "max=100" (there is no column for them). */
+export function numberBounds(options: unknown): {
+  min: number | null;
+  max: number | null;
+} {
+  const out: { min: number | null; max: number | null } = {
+    min: null,
+    max: null,
+  };
+  if (!Array.isArray(options)) return out;
+  for (const o of options) {
+    const m =
+      typeof o === 'string'
+        ? /^(min|max)=(-?\d+(?:\.\d+)?)$/.exec(o.trim())
+        : null;
+    if (m) out[m[1] as 'min' | 'max'] = Number(m[2]);
+  }
+  return out;
+}
 const phoneOk = (v: string) =>
   /^[6-9]\d{9}$/.test(v.replace(/[\s-]/g, '').replace(/^(\+91|0)/, ''));
 
@@ -225,8 +271,13 @@ function store(
         return bad('needs a 10-digit mobile number');
       if (type === 'email' && s && !EMAIL.test(s))
         return bad('needs a valid email');
-      if (type === 'number' && s && !Number.isFinite(Number(s)))
-        return bad('must be a number');
+      if (type === 'number' && s) {
+        const n = Number(s);
+        if (!Number.isFinite(n)) return bad('must be a number');
+        const { min, max } = numberBounds(options);
+        if (min !== null && n < min) return bad(`must be at least ${min}`);
+        if (max !== null && n > max) return bad(`must be at most ${max}`);
+      }
       if (type === 'date' && s && !isIsoDate(s))
         return bad('must be a date (YYYY-MM-DD)');
       if (
@@ -236,6 +287,13 @@ function store(
         s &&
         opts?.length &&
         !opts.includes(s)
+      )
+        return bad('is not one of the options');
+      if (
+        type === 'blood_group' &&
+        s &&
+        !opts?.length &&
+        !BLOOD_GROUPS.includes(s)
       )
         return bad('is not one of the options');
       return { text: s || null, json: type === 'number' && s ? Number(s) : s };
@@ -260,10 +318,17 @@ export function buildAnswers(
   const given = answers ?? {};
   const seen = new Set<string>();
 
-  for (const f of fields.filter(
+  const applicable = fields.filter(
     (x) => !x.category_id || x.category_id === categoryId,
-  )) {
+  );
+  // "Show only if": a question whose rule is not met is not asked, so it is not required and whatever was sent for it is dropped.
+  const shown = visibleKeys(
+    applicable.map((f) => ({ key: f.field_key, rule: ruleOf(f) })),
+    given,
+  );
+  for (const f of applicable) {
     seen.add(f.field_key);
+    if (!shown.has(f.field_key)) continue;
     const v = given[f.field_key];
     const empty =
       v === undefined ||

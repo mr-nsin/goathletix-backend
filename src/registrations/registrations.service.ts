@@ -8,6 +8,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { SupabaseService } from '../supabase.service';
+import { isMissingColumn } from '../organiser/event-page/event-page.logic';
 import { CreateRegistrationDto } from './dto/create-registration.dto';
 import {
   ageOn,
@@ -111,14 +112,7 @@ export class RegistrationsService {
         )
         .eq('event_id', ev.id)
         .returns<CategoryRow[]>(),
-      client
-        .from('event_form_fields')
-        .select(
-          'id, category_id, field_key, label, field_type, options, is_required',
-        )
-        .eq('event_id', ev.id)
-        .order('sort_order')
-        .returns<FormFieldRow[]>(),
+      this.formFields(client, ev.id),
     ]);
     if (cats.error) this.fail('categories', cats.error);
     if (fields.error) this.fail('form fields', fields.error);
@@ -233,6 +227,30 @@ export class RegistrationsService {
       this.fail('create_registration', error);
     }
     return rpc.data as RegistrationResult;
+  }
+
+  /** The event's own questions. show_if needs supabase/pending/20261216000004: until it is applied, retry without it (no rules then). */
+  private async formFields(
+    client: SupabaseService['client'],
+    eventId: string,
+  ): Promise<{
+    data: FormFieldRow[] | null;
+    error: { message?: string; code?: string } | null;
+  }> {
+    const run = (cols: string) =>
+      client
+        .from('event_form_fields')
+        .select(cols)
+        .eq('event_id', eventId)
+        .order('sort_order') as unknown as PromiseLike<{
+        data: FormFieldRow[] | null;
+        error: { message?: string; code?: string } | null;
+      }>;
+    const base =
+      'id, category_id, field_key, label, field_type, options, is_required';
+    const first = await run(`${base}, show_if`);
+    if (first.error && isMissingColumn(first.error)) return run(base);
+    return first;
   }
 
   private fail(
