@@ -1,0 +1,17 @@
+# supabase/pending
+
+Hand-run SQL that is NOT in `supabase/migrations/` on purpose: the Supabase GitHub integration runs that folder automatically. The owner runs each file in the Supabase SQL editor. All files are idempotent and additive.
+
+| File | Purpose | Status |
+| --- | --- | --- |
+| 20261216000001_event_categories_is_active.sql | Switch ticket types off | Applied, verified 2026-12-16 |
+| 20261216000002_event_day_marks.sql | Event-day marks and log | Applied, verified 2026-12-16 |
+| 20261216000003_event_page_fields.sql | Event page sections as jsonb | Applied, verified 2026-12-17 |
+| 20261216000004_event_form_fields.sql | Question show-if rules, saved stations | Applied, verified 2026-12-18 |
+| 20261218000001_registration_lifecycle.sql | Confirm orders, release expired holds | Applied, verified 2026-12-18 |
+| 20261218000003_event_lifecycle.sql | Cancel reason, original date | Applied, verified 2026-12-18 |
+| 20261218000004_event_day_robustness.sql | Idempotent atomic marks | Applied, verified 2026-12-18 |
+| 20261218000005_reports.sql | Report indexes | Applied (owner), objects not individually checked |
+| 20261218000006_roles_invitations.sql | Roles, invitations, event-scoped check-in, bank change time | Applied, verified 2026-12-18 |
+
+Irreversible scripts live in `../manual/` and are never listed here.

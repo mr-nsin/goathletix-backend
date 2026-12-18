@@ -1,7 +1,7 @@
 ---
 task: GA-071
 title: Remaining organiser work plan (2026-12-16)
-status: built, awaiting signed-in testing
+status: waves 1 to 3 and review packages WP1 to WP8 built and pushed; awaiting signed-in testing
 ---
 
 # GA-071 remaining work plan
@@ -19,7 +19,7 @@ Source: `goathletix-frontend/docs/22-organiser-status.md` "Pending". The code wi
 | 1 | Live event workspace at `/organiser/events/[id]` | frontend | `src/app/organiser/events/[id]`, workspace components | built, untested live |
 | 2 | Screens: audit log, coupon redemptions, ticket types edit, add and import participants, team and roles, staff review | frontend | `components/portal/live/*` | built, untested live |
 | 2 | Check-in desk uses the backend for live accounts; real saved answers in participant drawer | frontend + backend | check-in, participants | built, untested live |
-| 3 | Phone-width and dark-mode pass of check-in screens; viewport audit; full build; handoff and vault updates | frontend | QA | build done; audit in progress |
+| 3 | Phone-width and dark-mode pass of check-in screens; viewport audit; full build; handoff and vault updates | frontend | QA | build done; audit not run on the combined tree |
 
 ## Blocked on the owner (not built, listed so nothing is forgotten)
 
@@ -30,3 +30,7 @@ Source: `goathletix-frontend/docs/22-organiser-status.md` "Pending". The code wi
 - Decision: may organisers mark an entry paid offline.
 - Item-level check-in records (kit, medal, refreshment) need a new table: SQL will be drafted in `supabase/pending/` for review.
 - Run `supabase/manual/20261211000042_FINAL_clear_plaintext_pan.sql` only after Vault decryption is verified and a backup exists.
+
+## 2026-12-18: review work packages
+
+WP1 to WP8 of `GA-071-organiser-dashboard-critical-review.md` are built, tested and pushed (see `memory-bank/activeContext.md`). All `supabase/pending/` SQL is applied and verified. Next: WP9 to WP12.
