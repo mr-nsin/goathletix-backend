@@ -21,8 +21,10 @@ import {
 } from 'class-validator';
 import { SportCategory } from '@prisma/client';
 import {
-  CLOCK,
+  CLOCK_OR_EMPTY,
+  Clearable,
   DATE,
+  DATE_OR_EMPTY,
   EventPageFieldsDto,
   IsSportDetails,
   Optional,
@@ -46,35 +48,36 @@ export class CategoryDto {
   @Optional() @IsUUID() id?: string;
   @IsString() @Length(1, 60) label!: string;
   @IsInt() @Min(0) @Max(10_000_000) price_inr!: number;
-  @Optional() @IsInt() @Min(1) capacity?: number;
+  @Clearable() @IsInt() @Min(1) capacity?: number | null;
   @Optional() @IsString() @MaxLength(2000) description?: string;
   @Optional() @decorate(textList(20, 80)) includes?: string[];
   @Optional() @decorate(textList(20, 80)) excludes?: string[];
-  @Optional() @IsInt() @Min(1) @Max(50) max_per_order?: number;
+  @Clearable() @IsInt() @Min(1) @Max(50) max_per_order?: number | null;
   @Optional() @IsBoolean() is_hidden?: boolean;
   @Optional() @IsBoolean() is_sold_out?: boolean;
-  @Optional() @IsInt() @Min(0) @Max(120) min_age?: number;
-  @Optional() @IsInt() @Min(0) @Max(120) max_age?: number;
-  @Optional() @Matches(DATE) age_as_on_date?: string;
+  @Clearable() @IsInt() @Min(0) @Max(120) min_age?: number | null;
+  @Clearable() @IsInt() @Min(0) @Max(120) max_age?: number | null;
+  @Optional() @Matches(DATE_OR_EMPTY) age_as_on_date?: string;
   @Optional() @decorate(textList(12, 40)) required_documents?: string[];
   @Optional() @IsString() @MaxLength(300) qualifying_standard?: string;
-  @Optional() @IsInt() @Min(1) @Max(50) team_size_min?: number;
-  @Optional() @IsInt() @Min(1) @Max(50) team_size_max?: number;
+  @Clearable() @IsInt() @Min(1) @Max(50) team_size_min?: number | null;
+  @Clearable() @IsInt() @Min(1) @Max(50) team_size_max?: number | null;
   @Optional() @IsString() @MaxLength(1000) eligibility_notes?: string;
   /** '' means open to all. */
   @Optional() @IsIn(['', 'open', 'male', 'female', 'mixed']) gender?: string;
-  @Optional()
+  @Clearable()
   @IsNumber({ maxDecimalPlaces: 3 })
   @Min(0)
   @Max(5000)
-  distance_km?: number;
-  @Optional() @Matches(CLOCK) start_time?: string;
-  @Optional() @IsInt() @Min(0) @Max(10080) cutoff_minutes?: number;
-  @Optional() @Matches(DATE) session_starts_on?: string;
-  @Optional() @Matches(DATE) session_ends_on?: string;
-  @Optional() @IsInt() @Min(0) @Max(10_000_000) compare_at_price_inr?: number;
-  @Optional() @IsInt() @Min(0) @Max(10_000_000) deposit_inr?: number;
-  @Optional() @IsInt() @Min(0) @Max(365) balance_due_days?: number;
+  distance_km?: number | null;
+  @Optional() @Matches(CLOCK_OR_EMPTY) start_time?: string;
+  @Clearable() @IsInt() @Min(0) @Max(10080) cutoff_minutes?: number | null;
+  @Optional() @Matches(DATE_OR_EMPTY) session_starts_on?: string;
+  @Optional() @Matches(DATE_OR_EMPTY) session_ends_on?: string;
+  @Clearable() @IsInt() @Min(0) @Max(10_000_000) compare_at_price_inr?:
+    number | null;
+  @Clearable() @IsInt() @Min(0) @Max(10_000_000) deposit_inr?: number | null;
+  @Clearable() @IsInt() @Min(0) @Max(365) balance_due_days?: number | null;
   @Optional()
   @IsIn(['participant', 'team', 'spectator', 'add_on', 'addon'])
   ticket_kind?: string;
@@ -84,7 +87,7 @@ export class CategoryDto {
   @Optional() @IsSportDetails() sport_details?: Record<string, unknown>;
 }
 
-/** Every field an organiser may change on a draft. Anything else is stripped by the global pipe. */
+/** Every field an organiser may change. A published event accepts a safe subset (see OrganiserEventsService). Anything else is stripped by the global pipe. */
 export class UpdateEventDto extends EventPageFieldsDto {
   @Optional() @IsString() @Length(2, 160) event_name?: string;
   @Optional() @IsEnum(SportCategory) sport_type?: SportCategory;
@@ -98,7 +101,10 @@ export class UpdateEventDto extends EventPageFieldsDto {
   @Optional() @IsString() @Length(0, 20000) waiver_text?: string;
   @Optional() @IsEmail() contact_email?: string;
 
-  /** Edit existing ticket types (with `id`) or add new ones. Ticket types are never deleted here. */
+  /**
+   * Edit existing ticket types (with `id`) or add new ones. A ticket type is removed only by naming it in
+   * `removed_category_ids`, and only while it has no registrations (it is switched off, not erased).
+   */
   @Optional()
   @IsArray()
   @ArrayMinSize(1)
@@ -107,6 +113,16 @@ export class UpdateEventDto extends EventPageFieldsDto {
   @ValidateNested({ each: true })
   @Type(() => CategoryDto)
   categories?: CategoryDto[];
+
+  /** Ticket types to take off the event. Refused for any type that already has registrations. */
+  @Optional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsUUID('all', { each: true })
+  removed_category_ids?: string[];
+
+  /** A published event's date moves only when this is true: people who registered will see the new date. */
+  @Optional() @IsBoolean() confirm_date_change?: boolean;
 }
 
 export class CreateEventDto extends EventPageFieldsDto {

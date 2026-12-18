@@ -25,6 +25,9 @@ import { DifficultyLevel } from '@prisma/client';
 
 /** Skips validation only when the field is absent; null is still rejected. */
 export const Optional = () => ValidateIf((_, value) => value !== undefined);
+/** Like Optional, but null is also accepted: null (or an empty value) clears an optional number or time column. */
+export const Clearable = () =>
+  ValidateIf((_, value) => value !== undefined && value !== null);
 export const trim = () =>
   Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
@@ -36,6 +39,8 @@ export const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 export const DATE_OR_EMPTY = /^$|^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 /** 24-hour wall-clock time, no timezone. */
 export const CLOCK = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+/** Wall-clock time, or empty to clear the column. */
+export const CLOCK_OR_EMPTY = /^$|^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 /** http(s) link, or empty to clear the field. Data URLs are rejected: upload the image first. */
 export const URL_OR_EMPTY = /^$|^https?:\/\/[^\s"'<>]+\.[^\s"'<>]+$/i;
 
@@ -139,6 +144,11 @@ export class GalleryItemDto {
   @Optional() @IsBoolean() cover?: boolean;
 }
 
+export class FaqDto {
+  @trim() @IsString() @Length(1, 300) question!: string;
+  @trim() @IsString() @Length(1, 4000) answer!: string;
+}
+
 export class AidStationDto {
   @Optional() @IsString() @MaxLength(10) km?: string;
   @Optional() @IsString() @MaxLength(120) name?: string;
@@ -179,13 +189,13 @@ export class EarlyBirdDto {
  */
 export class EventPageFieldsDto {
   @Optional() @IsString() @MaxLength(140) tagline?: string;
-  @Optional() @Matches(CLOCK) start_time?: string;
-  @Optional() @Matches(CLOCK) end_time?: string;
-  @Optional() @Matches(CLOCK) reporting_time?: string;
-  @Optional() @IsEnum(DifficultyLevel) difficulty?: DifficultyLevel;
+  @Clearable() @Matches(CLOCK_OR_EMPTY) start_time?: string | null;
+  @Clearable() @Matches(CLOCK_OR_EMPTY) end_time?: string | null;
+  @Clearable() @Matches(CLOCK_OR_EMPTY) reporting_time?: string | null;
+  @Clearable() @IsEnum(DifficultyLevel) difficulty?: DifficultyLevel | null;
   @Optional() @IsString() @MaxLength(80) terrain?: string;
-  @Optional() @IsInt() @Min(0) @Max(20000) elevation_gain_m?: number;
-  @Optional() @IsInt() @Min(0) @Max(9000) altitude_m?: number;
+  @Clearable() @IsInt() @Min(0) @Max(20000) elevation_gain_m?: number | null;
+  @Clearable() @IsInt() @Min(0) @Max(9000) altitude_m?: number | null;
 
   // media
   @Url() poster_url?: string;
@@ -217,7 +227,7 @@ export class EventPageFieldsDto {
   gst_rate?: number;
   @Optional() @IsBoolean() waitlist_enabled?: boolean;
   @Optional() @IsBoolean() closes_when_sold_out?: boolean;
-  @Optional() @IsInt() @Min(1) @Max(50) max_tickets_per_order?: number;
+  @Clearable() @IsInt() @Min(1) @Max(50) max_tickets_per_order?: number | null;
   @Optional() @IsIn(['buyer', 'organizer']) fee_paid_by?: string;
   @Optional() @IsIn(['public', 'unlisted', 'private']) visibility?: string;
   @Optional()
@@ -291,7 +301,7 @@ export class EventPageFieldsDto {
   @Optional() @IsString() @MaxLength(200) certifying_body?: string;
   @Optional() @IsBoolean() is_chip_timed?: boolean;
   @Optional() @IsString() @MaxLength(200) timing_partner?: string;
-  @Optional() @IsInt() @Min(1) @Max(1000) edition_number?: number;
+  @Clearable() @IsInt() @Min(1) @Max(1000) edition_number?: number | null;
   @Optional() @IsString() @MaxLength(200) sanction_reference?: string;
   @Optional() @IsString() @MaxLength(200) sponsorship_contact?: string;
 
@@ -317,6 +327,14 @@ export class EventPageFieldsDto {
   @ValidateNested({ each: true })
   @Type(() => DocumentDto)
   document_items?: DocumentDto[]; // (pending)
+
+  /** Questions and answers for the event page (event_faqs). The list replaces the saved ones; an empty list clears them. */
+  @Optional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => FaqDto)
+  faqs?: FaqDto[];
 
   // SEO
   @Optional() @IsString() @MaxLength(70) seo_title?: string;

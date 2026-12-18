@@ -25,6 +25,9 @@ function serviceWith(...results: Result[]) {
       'update',
       'delete',
       'eq',
+      'neq',
+      'gt',
+      'upsert',
       'in',
       'order',
       'single',
@@ -117,9 +120,9 @@ describe('OrganiserEventsService', () => {
     expect(argsOf('events', 'eq')).toContainEqual(['id', 'e1']);
   });
 
-  it('refuses to edit an event that is no longer a draft', async () => {
+  it('refuses to edit an event that was deleted', async () => {
     const { service, argsOf } = serviceWith(
-      ok({ id: 'e1', publication_status: 'published' }),
+      ok({ id: 'e1', publication_status: 'archived' }),
     );
     await expect(
       service.update('o1', 'e1', { city: 'Mumbai' }),

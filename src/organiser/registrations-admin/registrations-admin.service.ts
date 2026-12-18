@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -8,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
 import { writeAudit } from '../verification/audit-log';
+import { confirmOrder } from '../../registrations/registration-lifecycle';
 import type {
   CancelTicketDto,
   ChangeRequestsQueryDto,
@@ -96,6 +98,71 @@ export class RegistrationsAdminService {
       changes: { refundInr, markRefunded: dto.markRefunded ?? false },
     });
     return { cancellationId: data };
+  }
+
+  /**
+   * An organiser (owner or admin, enforced by the route guard) records that a pending entry was paid outside the site. Allowed unless
+   * the event's `allow_offline_registration` setting is switched off (default on, an owner decision still pending). Only a `reserved`
+   * ticket can be marked: a cancelled one (its hold ran out) must be restored first. Repeating it is refused, not applied twice.
+   */
+  async markPaid(
+    organizerId: string,
+    eventId: string,
+    ticketId: string,
+    actorId: string,
+  ) {
+    const ticket = await this.ownedTicket(organizerId, ticketId);
+    if (ticket.event_id !== eventId)
+      throw new NotFoundException('Entry not found');
+    const settings = await this.supabase.client
+      .from('event_settings')
+      .select('allow_offline_registration')
+      .eq('event_id', eventId)
+      .maybeSingle<{ allow_offline_registration: boolean }>();
+    if (settings.error) this.fail('settings', settings.error);
+    if (settings.data?.allow_offline_registration === false) {
+      throw new ForbiddenException(
+        'Marking entries as paid is switched off for this event',
+      );
+    }
+    if (ticket.status !== 'reserved') {
+      throw new ConflictException(
+        ticket.status === 'confirmed' || ticket.status === 'checked_in'
+          ? 'This entry is already paid'
+          : 'Only an unpaid entry can be marked as paid. Restore a cancelled entry first',
+      );
+    }
+    const order = await this.supabase.client
+      .from('tickets')
+      .select('order_id')
+      .eq('id', ticket.id)
+      .maybeSingle<{ order_id: string }>();
+    if (order.error || !order.data)
+      this.fail('order', order.error ?? { message: 'no order' });
+    try {
+      await confirmOrder(
+        this.supabase.client,
+        this.logger,
+        order.data.order_id,
+        ticket.id,
+      );
+    } catch (err) {
+      this.logger.error(`mark paid -> ${String(err)}`);
+      throw new InternalServerErrorException('Could not complete the request');
+    }
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId,
+      actorUserId: actorId,
+      action: 'registration.mark_paid',
+      entityType: 'ticket',
+      entityId: ticket.id,
+      summary: 'Entry marked as paid',
+      changes: {
+        amountInr: Math.max(ticket.price_inr - ticket.discount_inr, 0),
+      },
+    });
+    return { ticketId: ticket.id, status: 'confirmed' };
   }
 
   async restore(organizerId: string, ticketId: string, actorId: string) {

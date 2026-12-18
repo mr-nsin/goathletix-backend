@@ -43,6 +43,12 @@ export class SeatDto {
   @IsOptional() @IsObject() answers?: Record<string, unknown>;
 }
 
+export class WaiverAcceptanceDto {
+  @IsUUID() waiver_id!: string;
+  /** The version the buyer read. If the organiser has changed the text since, the booking is refused so nobody signs text they did not see. */
+  @IsOptional() @IsInt() @Min(1) version?: number;
+}
+
 export class CreateRegistrationDto {
   @IsUUID() event_id!: string;
   @ValidateNested() @Type(() => BuyerDto) buyer!: BuyerDto;
@@ -56,4 +62,15 @@ export class CreateRegistrationDto {
   @IsOptional() @IsInt() @Min(0) expected_total_inr?: number;
   /** One per checkout attempt: a retried request returns the same order. */
   @IsOptional() @IsString() @Length(8, 80) idempotency_key?: string;
+  /** A discount or access code. Checked on the server; the buyer's total is recomputed from it. */
+  @IsOptional() @IsString() @Length(1, 40) coupon_code?: string;
+  /** The waivers the buyer accepted (see GET /events/:id/waivers). Every required waiver must be listed. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => WaiverAcceptanceDto)
+  accepted_waivers?: WaiverAcceptanceDto[];
+  /** Cloudflare Turnstile token. Only read when the operator has set CAPTCHA_SECRET. */
+  @IsOptional() @IsString() @Length(1, 2048) captcha_token?: string;
 }

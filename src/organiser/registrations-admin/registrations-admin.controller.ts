@@ -48,6 +48,18 @@ export class RegistrationsAdminController {
     return this.registrations.cancel(organizerId, ticketId, user.id, dto);
   }
 
+  /** Owner or admin: money for a pending entry arrived outside the site (cash, UPI, bank). Confirms the ticket; audited. */
+  @Post('events/:eventId/registrations/:ticketId/mark-paid')
+  @HttpCode(200)
+  markPaid(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.registrations.markPaid(organizerId, eventId, ticketId, user.id);
+  }
+
   @Post('tickets/:ticketId/restore')
   @HttpCode(200)
   restore(

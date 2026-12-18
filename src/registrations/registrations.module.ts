@@ -1,9 +1,16 @@
 import { Module } from '@nestjs/common';
-import { RegistrationsController } from './registrations.controller';
+import { PublicThrottleModule } from '../common/throttle/public-throttle.module';
+import {
+  InternalKeyGuard,
+  InternalRegistrationsController,
+  RegistrationsController,
+} from './registrations.controller';
 import { RegistrationsService } from './registrations.service';
 
 @Module({
-  controllers: [RegistrationsController],
-  providers: [RegistrationsService],
+  imports: [PublicThrottleModule],
+  controllers: [RegistrationsController, InternalRegistrationsController],
+  providers: [RegistrationsService, InternalKeyGuard],
+  exports: [RegistrationsService],
 })
 export class RegistrationsModule {}
