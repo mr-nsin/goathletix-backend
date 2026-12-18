@@ -7,13 +7,25 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
-import { OrganiserParticipantsService } from '../organiser-participants.service';
-import type { MarkDto, MarksQueryDto } from './dto/event-day.dto';
+import {
+  LIST_COLUMNS,
+  OrganiserParticipantsService,
+  toParticipant,
+  type ListRow,
+} from '../organiser-participants.service';
+import type {
+  MarkDto,
+  MarksQueryDto,
+  PeopleQueryDto,
+} from './dto/event-day.dto';
 
 const MARK_COLUMNS = 'ticket_id, item, state, at, by_user';
 const HISTORY_LIMIT = 200;
 const DEFAULT_LIMIT = 200;
 const FALLBACK_LABEL = 'Volunteer';
+const PEOPLE_LIMIT = 500;
+/** Re-probe for the SQL function this often once it was found missing. */
+const FUNCTION_RETRY_MS = 60_000;
 /** Statuses that can never be marked on the day. */
 const DEAD_STATUSES = ['cancelled', 'refunded', 'transferred'];
 /** Statuses where an entry is paid and present on the list. */
@@ -101,29 +113,33 @@ export class EventDayService {
       });
     }
     const labels = await this.labels([userId]);
-    const existing = await this.current(dto.ticketId, dto.item);
     const now = new Date().toISOString();
     const log = (action: string) =>
       this.appendLog(eventId, dto, action, userId, now);
-    const snapshot = (row: MarkRow | null): MarkView =>
+    const snapshot = (
+      row: MarkRow | null,
+      names: Map<string, string> = labels,
+    ): MarkView =>
       row
-        ? this.view(row, labels)
+        ? this.view(row, names)
         : {
             ticket_id: dto.ticketId,
             item: dto.item,
             state: 'undone',
             at: now,
-            by_label: labels.get(userId) ?? FALLBACK_LABEL,
+            by_label: names.get(userId) ?? FALLBACK_LABEL,
           };
 
     // A refused repeat scan is only written to the log; the state is left alone.
     if (dto.action === 'refused') {
       await log('refused');
+      const existing = await this.current(dto.ticketId, dto.item);
       return { verdict: 'refused', mark: snapshot(existing) };
     }
     // Only paid entries are served. Pending ones are refused (checkin included) and logged.
     if (!LIVE_STATUSES.includes(ticket.status)) {
       await log('refused');
+      const existing = await this.current(dto.ticketId, dto.item);
       return {
         verdict: 'refused',
         reason: 'payment_pending',
@@ -132,10 +148,12 @@ export class EventDayService {
     }
 
     const wantDone = dto.action === 'done';
-    if (wantDone ? existing?.state === 'done' : existing?.state !== 'done') {
-      return { verdict: 'already', mark: snapshot(existing) };
+    const outcome = await this.applyMark(eventId, userId, dto, now);
+    const who = await this.labels([userId, outcome.mark?.by_user ?? null]);
+    if (outcome.verdict === 'already') {
+      return { verdict: 'already', mark: snapshot(outcome.mark, who) };
     }
-
+    // Idempotent, so a replay of an answered mark repairs a ticket the first attempt did not finish.
     if (dto.item === 'checkin') {
       await this.syncCheckIn(
         organizerId,
@@ -145,19 +163,164 @@ export class EventDayService {
         userId,
       );
     }
-    const row: MarkRow = {
-      ticket_id: dto.ticketId,
-      item: dto.item,
-      state: wantDone ? 'done' : 'undone',
-      at: now,
-      by_user: userId,
+    return {
+      verdict: 'ok',
+      ...(outcome.replay ? { replay: true } : {}),
+      mark: snapshot(outcome.mark, who),
     };
-    const { error } = await this.supabase.client
-      .from('event_day_marks')
-      .upsert({ ...row, event_id: eventId }, { onConflict: 'ticket_id,item' });
-    if (error) this.fail('mark', error);
-    await log(dto.action);
-    return { verdict: 'ok', mark: this.view(row, labels) };
+  }
+
+  /**
+   * People on the desk, one page at a time, keyset on ticket id (stable while new entries arrive). `next_cursor` is null on the last
+   * page. `total` is counted on the first page only. `q` searches name, bib and phone on the server.
+   */
+  async people(organizerId: string, eventId: string, query: PeopleQueryDto) {
+    await this.requireEvent(organizerId, eventId);
+    const limit = Math.min(query.limit ?? PEOPLE_LIMIT, PEOPLE_LIMIT);
+    let request = this.supabase.client
+      .from('tickets')
+      .select(LIST_COLUMNS, query.cursor ? undefined : { count: 'exact' })
+      .eq('event_id', eventId)
+      .eq('events.organizer_id', organizerId);
+    const term = (query.q ?? '').replace(/[,()*%"\\]+/g, ' ').trim();
+    if (term) {
+      request = request.or(
+        ['attendee_name', 'bib_number', 'attendee_phone']
+          .map((column) => `${column}.ilike.*${term}*`)
+          .join(','),
+      );
+    }
+    if (query.cursor) request = request.gt('id', query.cursor);
+    const { data, error, count } = await request
+      .order('id', { ascending: true })
+      .limit(limit + 1);
+    if (error) this.fail('people', error);
+    const rows = ((data ?? []) as unknown as ListRow[]).slice();
+    const more = rows.length > limit;
+    const page = more ? rows.slice(0, limit) : rows;
+    return {
+      data: page.map(toParticipant),
+      next_cursor: more ? page[page.length - 1].id : null,
+      ...(query.cursor ? {} : { total: count ?? page.length }),
+    };
+  }
+
+  /**
+   * One atomic state change. Uses the SQL function `mark_event_day` (INSERT ... ON CONFLICT, idempotent on the client mark id) when it
+   * exists; otherwise conditional statements that give the same one-winner result without replay. The first miss is logged once.
+   */
+  private async applyMark(
+    eventId: string,
+    userId: string,
+    dto: MarkDto,
+    at: string,
+  ): Promise<{
+    verdict: 'ok' | 'already';
+    replay?: boolean;
+    mark: MarkRow | null;
+  }> {
+    if (!this.functionMissingSince || this.canReprobe()) {
+      const res = await this.supabase.client.rpc('mark_event_day', {
+        p_event_id: eventId,
+        p_ticket_id: dto.ticketId,
+        p_item: dto.item,
+        p_action: dto.action,
+        p_user: userId,
+        p_client_mark_id: dto.clientMarkId ?? null,
+        p_note: dto.note ?? null,
+        p_device_id: dto.deviceId ?? null,
+        p_at: at,
+      });
+      const error = res.error as DbError | null;
+      const data: unknown = res.data;
+      if (!error) {
+        this.functionMissingSince = 0;
+        const out = data as {
+          verdict: 'ok' | 'already';
+          replay?: boolean;
+          mark: MarkRow | null;
+        };
+        return {
+          verdict: out.verdict,
+          replay: out.replay === true,
+          mark: out.mark,
+        };
+      }
+      if (error.code !== 'PGRST202' && error.code !== '42883') {
+        this.fail('mark', error);
+      }
+      if (!this.functionMissingSince) {
+        this.logger.warn(
+          'mark_event_day() is not applied (supabase/pending/20261218000004_event_day_robustness.sql); using the code fallback, retries are not replayed',
+        );
+      }
+      this.functionMissingSince = Date.now();
+    }
+    return this.applyMarkFallback(eventId, userId, dto, at);
+  }
+
+  private functionMissingSince = 0;
+
+  private canReprobe() {
+    return Date.now() - this.functionMissingSince > FUNCTION_RETRY_MS;
+  }
+
+  /** Atomic without the function: the insert or the conditional update succeeds for exactly one caller. */
+  private async applyMarkFallback(
+    eventId: string,
+    userId: string,
+    dto: MarkDto,
+    at: string,
+  ): Promise<{ verdict: 'ok' | 'already'; mark: MarkRow | null }> {
+    const client = this.supabase.client;
+    let won: MarkRow | null = null;
+    if (dto.action === 'done') {
+      const inserted = await client
+        .from('event_day_marks')
+        .upsert(
+          {
+            event_id: eventId,
+            ticket_id: dto.ticketId,
+            item: dto.item,
+            state: 'done',
+            at,
+            by_user: userId,
+          },
+          { onConflict: 'ticket_id,item', ignoreDuplicates: true },
+        )
+        .select(MARK_COLUMNS);
+      if (inserted.error) this.fail('mark', inserted.error);
+      won = this.firstRow(inserted.data);
+    }
+    const from = dto.action === 'done' ? 'undone' : 'done';
+    if (!won) {
+      const updated = await client
+        .from('event_day_marks')
+        .update({
+          state: dto.action === 'done' ? 'done' : 'undone',
+          at,
+          by_user: userId,
+        })
+        .eq('ticket_id', dto.ticketId)
+        .eq('item', dto.item)
+        .eq('state', from)
+        .select(MARK_COLUMNS);
+      if (updated.error) this.fail('mark', updated.error);
+      won = this.firstRow(updated.data);
+    }
+    if (!won) {
+      return {
+        verdict: 'already',
+        mark: await this.current(dto.ticketId, dto.item),
+      };
+    }
+    await this.appendLog(eventId, dto, dto.action, userId, at);
+    return { verdict: 'ok', mark: won };
+  }
+
+  private firstRow(data: unknown): MarkRow | null {
+    const rows = (data ?? []) as MarkRow[];
+    return rows.length ? rows[0] : null;
   }
 
   async history(organizerId: string, eventId: string, ticketId: string) {

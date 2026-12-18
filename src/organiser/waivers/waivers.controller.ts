@@ -13,6 +13,7 @@ import { CurrentUser } from '../../auth/current-user.decorator';
 import { SupabaseAuthGuard } from '../../auth/supabase-auth.guard';
 import type { AuthUser } from '../../auth/supabase-auth.guard';
 import { OrganiserManagerGuard } from '../organiser.guard';
+import { RequirePermission } from '../permissions';
 import {
   CreateWaiverDto,
   RecordSignatureDto,
@@ -26,11 +27,13 @@ import { PublicThrottleGuard } from '../../common/throttle/public-throttle.guard
 export class WaiversController {
   constructor(private readonly waivers: WaiversService) {}
 
+  @RequirePermission('settings.read')
   @Get('waivers')
   list(@Param('organizerId', ParseUUIDPipe) organizerId: string) {
     return this.waivers.list(organizerId);
   }
 
+  @RequirePermission('settings.write')
   @Post('waivers')
   create(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -40,6 +43,7 @@ export class WaiversController {
     return this.waivers.create(organizerId, user.id, dto);
   }
 
+  @RequirePermission('settings.write')
   @Patch('waivers/:waiverId')
   update(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -50,6 +54,7 @@ export class WaiversController {
     return this.waivers.update(organizerId, user.id, waiverId, dto);
   }
 
+  @RequirePermission('settings.write')
   @Post('waivers/:waiverId/deactivate')
   @HttpCode(200)
   deactivate(
@@ -60,6 +65,7 @@ export class WaiversController {
     return this.waivers.deactivate(organizerId, user.id, waiverId);
   }
 
+  @RequirePermission('settings.read')
   @Get('events/:eventId/waivers/coverage')
   coverage(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -68,6 +74,7 @@ export class WaiversController {
     return this.waivers.coverage(organizerId, eventId);
   }
 
+  @RequirePermission('participants.write')
   @Post('tickets/:ticketId/waivers/:waiverId/record')
   record(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,

@@ -53,4 +53,29 @@ export class MarkDto {
   @IsString()
   @MaxLength(64)
   deviceId?: string;
+
+  /** Idempotency key made by the desk when the mark is first taken. A retry with the same key never counts twice. */
+  @IsOptional()
+  @IsUUID()
+  clientMarkId?: string;
+}
+
+/** Keyset paging of the people on the event-day desk. `cursor` is the last id of the previous page. */
+export class PeopleQueryDto {
+  @IsOptional()
+  @IsUUID()
+  cursor?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  limit?: number;
+
+  /** Server search by name, bib or phone. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  q?: string;
 }

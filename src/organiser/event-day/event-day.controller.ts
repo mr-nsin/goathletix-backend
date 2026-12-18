@@ -14,7 +14,8 @@ import {
   type AuthUser,
 } from '../../auth/supabase-auth.guard';
 import { OrganiserManagerGuard } from '../organiser.guard';
-import { MarkDto, MarksQueryDto } from './dto/event-day.dto';
+import { RequirePermission } from '../permissions';
+import { MarkDto, MarksQueryDto, PeopleQueryDto } from './dto/event-day.dto';
 import { EventDayService } from './event-day.service';
 
 @Controller('organiser/:organizerId/events/:eventId/event-day')
@@ -23,6 +24,7 @@ export class EventDayController {
   constructor(private readonly eventDay: EventDayService) {}
 
   @Get('marks')
+  @RequirePermission('checkin.read')
   marks(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
@@ -32,6 +34,7 @@ export class EventDayController {
   }
 
   @Post('marks')
+  @RequirePermission('checkin.mark')
   mark(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
@@ -41,7 +44,18 @@ export class EventDayController {
     return this.eventDay.mark(organizerId, eventId, user.id, dto);
   }
 
+  @Get('people')
+  @RequirePermission('checkin.read')
+  people(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Query() query: PeopleQueryDto,
+  ) {
+    return this.eventDay.people(organizerId, eventId, query);
+  }
+
   @Get('history/:ticketId')
+  @RequirePermission('checkin.read')
   history(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,

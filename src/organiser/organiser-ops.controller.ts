@@ -22,6 +22,7 @@ import {
 import { OrganiserCouponsService } from './organiser-coupons.service';
 import { OrganiserParticipantsService } from './organiser-participants.service';
 import { OrganiserManagerGuard } from './organiser.guard';
+import { RequirePermission } from './permissions';
 
 /** Day-to-day running: figures, registrants, bibs, check-in and discount codes. */
 @Controller('organiser/:organizerId')
@@ -32,6 +33,7 @@ export class OrganiserOpsController {
     private readonly coupons: OrganiserCouponsService,
   ) {}
 
+  @RequirePermission('participants.read')
   @Get('overview')
   overview(
     @Param('organizerId') organizerId: string,
@@ -40,6 +42,7 @@ export class OrganiserOpsController {
     return this.participants.overview(organizerId, query);
   }
 
+  @RequirePermission('participants.read')
   @Get('participants')
   list(
     @Param('organizerId') organizerId: string,
@@ -48,6 +51,7 @@ export class OrganiserOpsController {
     return this.participants.list(organizerId, query);
   }
 
+  @RequirePermission('participants.write')
   @Patch('participants/:ticketId')
   update(
     @Param('organizerId') organizerId: string,
@@ -57,6 +61,7 @@ export class OrganiserOpsController {
     return this.participants.update(organizerId, ticketId, dto);
   }
 
+  @RequirePermission('participants.write')
   @Post('participants/assign-bibs')
   @HttpCode(200)
   assignBibs(
@@ -66,11 +71,13 @@ export class OrganiserOpsController {
     return this.participants.assignBibs(organizerId, dto);
   }
 
+  @RequirePermission('coupons.read')
   @Get('coupons')
   listCoupons(@Param('organizerId') organizerId: string) {
     return this.coupons.list(organizerId);
   }
 
+  @RequirePermission('coupons.write')
   @Post('coupons')
   createCoupon(
     @Param('organizerId') organizerId: string,
@@ -79,6 +86,7 @@ export class OrganiserOpsController {
     return this.coupons.create(organizerId, dto);
   }
 
+  @RequirePermission('coupons.write')
   @Patch('coupons/:couponId')
   updateCoupon(
     @Param('organizerId') organizerId: string,

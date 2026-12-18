@@ -13,6 +13,7 @@ import { CurrentUser } from '../../auth/current-user.decorator';
 import { SupabaseAuthGuard } from '../../auth/supabase-auth.guard';
 import type { AuthUser } from '../../auth/supabase-auth.guard';
 import { OrganiserManagerGuard } from '../organiser.guard';
+import { RequirePermission } from '../permissions';
 import { CommunicationsService } from './communications.service';
 import {
   BroadcastDto,
@@ -26,6 +27,7 @@ import { PublicThrottleGuard } from '../../common/throttle/public-throttle.guard
 export class CommunicationsController {
   constructor(private readonly comms: CommunicationsService) {}
 
+  @RequirePermission('communications.send')
   @Post('events/:eventId/broadcasts/preview')
   @HttpCode(200)
   preview(
@@ -36,6 +38,7 @@ export class CommunicationsController {
     return this.comms.preview(organizerId, eventId, dto);
   }
 
+  @RequirePermission('communications.send')
   @Post('events/:eventId/broadcasts')
   create(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -46,6 +49,7 @@ export class CommunicationsController {
     return this.comms.create(organizerId, user.id, eventId, dto);
   }
 
+  @RequirePermission('communications.read')
   @Get('broadcasts')
   list(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -54,6 +58,7 @@ export class CommunicationsController {
     return this.comms.list(organizerId, query);
   }
 
+  @RequirePermission('communications.read')
   @Get('broadcasts/:broadcastId')
   get(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -62,6 +67,7 @@ export class CommunicationsController {
     return this.comms.get(organizerId, broadcastId);
   }
 
+  @RequirePermission('communications.send')
   @Post('broadcasts/:broadcastId/cancel')
   @HttpCode(200)
   cancel(
@@ -72,6 +78,7 @@ export class CommunicationsController {
     return this.comms.cancel(organizerId, user.id, broadcastId);
   }
 
+  @RequirePermission('communications.read')
   @Get('notification-log')
   log(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,

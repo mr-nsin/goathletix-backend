@@ -60,3 +60,24 @@ export function missingForSubmit(input: ReadinessInput): string[] {
 export function last4(value: string): string {
   return value.slice(-4);
 }
+
+/** A changed bank account is not used for payouts until this long after the change (F-12). */
+export const BANK_COOLDOWN_HOURS = 24;
+
+/** When payouts may start using the account, or null when it was never changed since the cooldown was introduced. */
+export function payoutEligibleFrom(
+  changedAt: string | null | undefined,
+): string | null {
+  if (!changedAt) return null;
+  const at = new Date(changedAt).getTime();
+  if (Number.isNaN(at)) return null;
+  return new Date(at + BANK_COOLDOWN_HOURS * 3_600_000).toISOString();
+}
+
+export function inBankCooldown(
+  changedAt: string | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  const from = payoutEligibleFrom(changedAt);
+  return from !== null && new Date(from).getTime() > now.getTime();
+}

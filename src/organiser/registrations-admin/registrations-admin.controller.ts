@@ -15,6 +15,7 @@ import {
   type AuthUser,
 } from '../../auth/supabase-auth.guard';
 import { OrganiserManagerGuard } from '../organiser.guard';
+import { RequirePermission } from '../permissions';
 import { CouponExtrasService } from './coupon-extras.service';
 import {
   CancelTicketDto,
@@ -37,6 +38,7 @@ export class RegistrationsAdminController {
     private readonly coupons: CouponExtrasService,
   ) {}
 
+  @RequirePermission('participants.write')
   @Post('tickets/:ticketId/cancel')
   @HttpCode(200)
   cancel(
@@ -49,6 +51,7 @@ export class RegistrationsAdminController {
   }
 
   /** Owner or admin: money for a pending entry arrived outside the site (cash, UPI, bank). Confirms the ticket; audited. */
+  @RequirePermission('payments.mark')
   @Post('events/:eventId/registrations/:ticketId/mark-paid')
   @HttpCode(200)
   markPaid(
@@ -60,6 +63,7 @@ export class RegistrationsAdminController {
     return this.registrations.markPaid(organizerId, eventId, ticketId, user.id);
   }
 
+  @RequirePermission('participants.write')
   @Post('tickets/:ticketId/restore')
   @HttpCode(200)
   restore(
@@ -70,6 +74,7 @@ export class RegistrationsAdminController {
     return this.registrations.restore(organizerId, ticketId, user.id);
   }
 
+  @RequirePermission('participants.read')
   @Get('events/:eventId/change-requests')
   changeRequests(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -79,6 +84,7 @@ export class RegistrationsAdminController {
     return this.registrations.listChangeRequests(organizerId, eventId, query);
   }
 
+  @RequirePermission('participants.write')
   @Post('change-requests/:requestId/decision')
   @HttpCode(200)
   decide(
@@ -90,6 +96,7 @@ export class RegistrationsAdminController {
     return this.registrations.decide(organizerId, requestId, user.id, dto);
   }
 
+  @RequirePermission('coupons.read')
   @Get('coupons/:couponId/redemptions')
   redemptions(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,

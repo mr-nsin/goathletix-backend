@@ -13,6 +13,7 @@ import { CurrentUser } from '../../auth/current-user.decorator';
 import { SupabaseAuthGuard } from '../../auth/supabase-auth.guard';
 import type { AuthUser } from '../../auth/supabase-auth.guard';
 import { OrganiserManagerGuard } from '../organiser.guard';
+import { RequirePermission } from '../permissions';
 import { CertificatesService } from './certificates.service';
 import {
   CreateCertificateTemplateDto,
@@ -26,11 +27,13 @@ import { PublicThrottleGuard } from '../../common/throttle/public-throttle.guard
 export class CertificatesController {
   constructor(private readonly certificates: CertificatesService) {}
 
+  @RequirePermission('events.read')
   @Get('certificate-templates')
   list(@Param('organizerId', ParseUUIDPipe) organizerId: string) {
     return this.certificates.list(organizerId);
   }
 
+  @RequirePermission('settings.write')
   @Post('certificate-templates')
   create(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -40,6 +43,7 @@ export class CertificatesController {
     return this.certificates.create(organizerId, user.id, dto);
   }
 
+  @RequirePermission('settings.write')
   @Patch('certificate-templates/:templateId')
   update(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -50,6 +54,7 @@ export class CertificatesController {
     return this.certificates.update(organizerId, user.id, templateId, dto);
   }
 
+  @RequirePermission('participants.write')
   @Post('events/:eventId/certificates/issue')
   @HttpCode(200)
   issue(

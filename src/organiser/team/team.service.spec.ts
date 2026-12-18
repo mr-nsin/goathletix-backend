@@ -5,7 +5,11 @@ import {
 } from '@nestjs/common';
 import type { SupabaseService } from '../../supabase.service';
 import { maskEmail, removesOwner } from './team.logic';
+import { InvitationsService } from './invitations.service';
 import { TeamService } from './team.service';
+
+const svc = (supabase: SupabaseService) =>
+  new TeamService(supabase, new InvitationsService(supabase));
 
 type Result = { data: unknown; error: unknown };
 
@@ -26,6 +30,8 @@ function mock(
       'insert',
       'update',
       'eq',
+      'in',
+      'is',
       'order',
       'maybeSingle',
     ])
@@ -83,7 +89,7 @@ describe('TeamService', () => {
         },
       ]),
     ]);
-    const out = await new TeamService(supabase).list(O, 'u1');
+    const out = await svc(supabase).list(O, 'u1');
     expect(out.data[0].email).toBe('j***@d***.com');
     expect(out.meta.canManage).toBe(false);
   });
@@ -102,14 +108,14 @@ describe('TeamService', () => {
         },
       ]),
     ]);
-    const out = await new TeamService(supabase).list(O, 'u1');
+    const out = await svc(supabase).list(O, 'u1');
     expect(out.data[0].email).toBe('jane@doe.com');
   });
 
   it('refuses an invite from a non-owner', async () => {
     const { supabase } = mock([ok({ role: 'admin', status: 'active' })]);
     await expect(
-      new TeamService(supabase).invite(O, 'u1', {
+      svc(supabase).invite(O, 'u1', {
         email: 'a@b.com',
         role: 'member',
       }),
@@ -119,9 +125,10 @@ describe('TeamService', () => {
   it('reports an invitee without an account as 422', async () => {
     const { supabase } = mock([ok({ role: 'owner', status: 'active' })], []);
     await expect(
-      new TeamService(supabase).invite(O, 'u1', {
+      svc(supabase).invite(O, 'u1', {
         email: 'a@b.com',
         role: 'member',
+        method: 'direct',
       }),
     ).rejects.toMatchObject({ status: 422 });
   });
@@ -132,7 +139,7 @@ describe('TeamService', () => {
       ok(null),
     ]);
     await expect(
-      new TeamService(supabase).update(O, 'u1', 'u9', { role: 'admin' }),
+      svc(supabase).update(O, 'u1', 'u9', { role: 'admin' }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
@@ -146,7 +153,7 @@ describe('TeamService', () => {
         ok({ role: 'owner', status: 'active' }),
         ok([{ user_id: 'u1' }]),
       ]);
-      await expect(run(new TeamService(supabase))).rejects.toBeInstanceOf(
+      await expect(run(svc(supabase))).rejects.toBeInstanceOf(
         ConflictException,
       );
       expect(updates).toHaveLength(0);
@@ -160,8 +167,106 @@ describe('TeamService', () => {
       ok([{ user_id: 'u1' }, { user_id: 'u2' }]),
       ok(null),
     ]);
-    const out = await new TeamService(supabase).deactivate(O, 'u1', 'u1');
+    const out = await svc(supabase).deactivate(O, 'u1', 'u1');
     expect(out.status).toBe('removed');
     expect(updates).toEqual([{ status: 'removed' }]);
+  });
+
+  it('makes an invitation link when the person has no account (auto)', async () => {
+    const { supabase } = mock(
+      [
+        ok({ role: 'owner', status: 'active' }), // caller
+        ok(null), // revoke stale
+        ok({ id: 'i1' }), // insert invitation
+        ok(null), // audit
+      ],
+      [],
+    );
+    const out = await svc(supabase).invite(O, 'u1', {
+      email: 'New@Person.com',
+      role: 'finance',
+    });
+    expect(out).toMatchObject({ mode: 'invited', email: 'new@person.com' });
+    expect((out as { acceptPath: string }).acceptPath).toContain(
+      '/organisers/accept-invite?token=',
+    );
+  });
+
+  it('still adds an existing account straight away (auto)', async () => {
+    const { supabase } = mock(
+      [
+        ok({ role: 'owner', status: 'active' }), // caller
+        ok(null), // existing member: none
+        ok(null), // insert member
+        ok(null), // audit
+      ],
+      [{ id: 'u7', email: 'jane@doe.com' }],
+    );
+    const out = await svc(supabase).invite(O, 'u1', {
+      email: 'jane@doe.com',
+      role: 'viewer',
+    });
+    expect(out).toMatchObject({ mode: 'added', id: 'u7', role: 'viewer' });
+  });
+
+  it('answers 503 when the role is not in the database yet', async () => {
+    const { supabase } = mock(
+      [
+        ok({ role: 'owner', status: 'active' }),
+        ok(null),
+        {
+          data: null,
+          error: {
+            code: '22P02',
+            message: 'invalid input value for enum club_role: "finance"',
+          },
+        },
+      ],
+      [{ id: 'u7', email: 'jane@doe.com' }],
+    );
+    await expect(
+      svc(supabase).invite(O, 'u1', { email: 'jane@doe.com', role: 'finance' }),
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('limits a check_in member to chosen events and clears it when the role changes', async () => {
+    const limit = mock([
+      ok({ role: 'owner', status: 'active' }),
+      ok({ role: 'check_in', status: 'active' }),
+      ok(null),
+      ok(null),
+    ]);
+    await svc(limit.supabase).update(O, 'u1', 'u9', {
+      eventIds: ['11111111-1111-4111-8111-111111111111'],
+    });
+    expect(limit.updates).toEqual([
+      { event_ids: ['11111111-1111-4111-8111-111111111111'] },
+    ]);
+    const clear = mock([
+      ok({ role: 'owner', status: 'active' }),
+      ok({ role: 'check_in', status: 'active' }),
+      ok(null),
+      ok(null),
+    ]);
+    await svc(clear.supabase).update(O, 'u1', 'u9', { role: 'viewer' });
+    expect(clear.updates).toEqual([{ role: 'viewer', event_ids: null }]);
+  });
+
+  it('keeps the other changes when event_ids does not exist yet', async () => {
+    const { supabase, updates } = mock([
+      ok({ role: 'owner', status: 'active' }),
+      ok({ role: 'check_in', status: 'active' }),
+      {
+        data: null,
+        error: { code: '42703', message: 'column "event_ids" does not exist' },
+      },
+      ok(null),
+      ok(null),
+    ]);
+    await svc(supabase).update(O, 'u1', 'u9', { role: 'viewer' });
+    expect(updates).toEqual([
+      { role: 'viewer', event_ids: null },
+      { role: 'viewer' },
+    ]);
   });
 });

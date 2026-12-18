@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { SupabaseAuthGuard } from '../../auth/supabase-auth.guard';
 import { OrganiserManagerGuard } from '../organiser.guard';
+import { RequirePermission } from '../permissions';
 import { AuditLogService } from './audit-log.service';
 import { AuditLogQueryDto } from './dto/audit-query.dto';
 
@@ -16,6 +17,7 @@ import { AuditLogQueryDto } from './dto/audit-query.dto';
 export class AuditLogController {
   constructor(private readonly audit: AuditLogService) {}
 
+  @RequirePermission('audit.read')
   @Get()
   list(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,

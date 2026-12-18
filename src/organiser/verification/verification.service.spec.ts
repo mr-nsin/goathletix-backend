@@ -112,7 +112,11 @@ describe('VerificationService', () => {
       USER,
       dto,
     );
-    expect(result).toEqual({ saved: true, panLast4: '234F' });
+    expect(result).toEqual({
+      saved: true,
+      panLast4: '234F',
+      kycStatus: 'not_started',
+    });
     expect(JSON.stringify(result)).not.toContain(PAN);
     const rpc = calls.find((c) => c.method === 'set_organizer_pan');
     expect(rpc?.args[0]).toEqual({ p_organizer: ORG, p_pan: PAN });
@@ -191,6 +195,166 @@ describe('VerificationService', () => {
       (c) => c.table === 'organizer_private' && c.method === 'update',
     );
     expect(update?.args[0]).toEqual({ kyc_status: 'submitted' });
+  });
+});
+
+describe('bank and PAN changes (WP5)', () => {
+  const dtoBank = () =>
+    Object.assign(new SetBankDto(), {
+      accountHolder: 'Asha Rao',
+      bankName: 'HDFC',
+      ifsc: 'HDFC0001234',
+      accountNumber: '999900001111',
+    });
+  const existing = {
+    id: 'b1',
+    account_holder: 'Asha Rao',
+    bank_name: 'HDFC',
+    ifsc: 'HDFC0001234',
+    account_last4: '9012',
+    upi_id: null,
+  };
+
+  it('resets bank verification to pending, stamps changed_at and audits before and after last4', async () => {
+    const { supabase, calls } = supabaseWith([
+      ok(existing), // lookup
+      ok({ kyc_status: 'not_started', pan_last4: null }), // private state
+      ok(null), // update
+      ok(null), // audit
+    ]);
+    const result = await new VerificationService(supabase).setBank(
+      ORG,
+      USER,
+      dtoBank(),
+    );
+    expect(result).toMatchObject({
+      saved: true,
+      changed: true,
+      accountLast4: '1111',
+      verificationStatus: 'pending',
+    });
+    expect(result.payoutEligibleFrom).toBeTruthy();
+    const update = calls.find(
+      (c) => c.table === 'organizer_bank_accounts' && c.method === 'update',
+    )!;
+    expect(update.args[0]).toMatchObject({
+      verification_status: 'pending',
+      verified_at: null,
+      name_matches_pan: null,
+      account_last4: '1111',
+    });
+    expect((update.args[0] as { changed_at: string }).changed_at).toBeTruthy();
+    const audit = calls.find(
+      (c) => c.table === 'organizer_audit_log' && c.method === 'insert',
+    )!;
+    expect(JSON.stringify(audit.args[0])).toContain(
+      '"from":"9012","to":"1111"',
+    );
+    expect(JSON.stringify(calls)).not.toContain('999900001111');
+  });
+
+  it('sends a verified organiser back to review when the bank account changes', async () => {
+    const { supabase, calls } = supabaseWith([
+      ok(existing),
+      ok({ kyc_status: 'verified', pan_last4: '234F' }),
+      ok(null),
+      ok(null), // kyc reset
+      ok(null),
+    ]);
+    await new VerificationService(supabase).setBank(ORG, USER, dtoBank());
+    const reset = calls.find(
+      (c) => c.table === 'organizer_private' && c.method === 'update',
+    );
+    expect(reset?.args[0]).toEqual({ kyc_status: 'submitted' });
+  });
+
+  it('does nothing, and starts no cooldown, when the same account is saved again', async () => {
+    const { supabase, calls } = supabaseWith([ok(existing)]);
+    const dto = dtoBank();
+    dto.accountNumber = '123456789012';
+    const result = await new VerificationService(supabase).setBank(
+      ORG,
+      USER,
+      dto,
+    );
+    expect(result).toMatchObject({ changed: false });
+    expect(calls.some((c) => c.method === 'update')).toBe(false);
+  });
+
+  it('still saves when changed_at is not in the database yet', async () => {
+    const { supabase, calls } = supabaseWith([
+      ok(existing),
+      ok({ kyc_status: 'not_started', pan_last4: null }),
+      {
+        data: null,
+        error: { code: '42703', message: 'column "changed_at" does not exist' },
+      },
+      ok(null),
+      ok(null),
+    ]);
+    const result = await new VerificationService(supabase).setBank(
+      ORG,
+      USER,
+      dtoBank(),
+    );
+    expect(result).toMatchObject({ saved: true, changedAt: null });
+    const updates = calls.filter(
+      (c) => c.table === 'organizer_bank_accounts' && c.method === 'update',
+    );
+    expect(updates).toHaveLength(2);
+    expect(updates[1].args[0]).not.toHaveProperty('changed_at');
+  });
+
+  it('exposes changedAt, payoutEligibleFrom and inCooldown on read', async () => {
+    const changed = new Date(Date.now() - 3_600_000).toISOString();
+    const { supabase } = supabaseWith([
+      ok(priv),
+      ok({ ...bank, changed_at: changed }),
+      ok(details),
+    ]);
+    const out = await new VerificationService(supabase).get(ORG);
+    expect(out.bank?.changedAt).toBe(changed);
+    expect(out.bank?.inCooldown).toBe(true);
+    expect(new Date(out.bank!.payoutEligibleFrom!).getTime()).toBe(
+      new Date(changed).getTime() + 24 * 3_600_000,
+    );
+  });
+
+  it('reads the bank without changed_at when the column is missing', async () => {
+    const { supabase } = supabaseWith([
+      ok(priv),
+      {
+        data: null,
+        error: { code: '42703', message: 'column changed_at does not exist' },
+      },
+      ok(bank),
+      ok(details),
+    ]);
+    const out = await new VerificationService(supabase).get(ORG);
+    expect(out.bank?.changedAt).toBeNull();
+    expect(out.bank?.inCooldown).toBe(false);
+  });
+
+  it('resets a verified organiser to submitted and audits the PAN change by last4', async () => {
+    const { supabase, calls } = supabaseWith([
+      ok(null), // ensurePrivate
+      ok({ kyc_status: 'verified', pan_last4: '111A' }), // state
+      ok(null), // kyc reset
+      ok(null), // audit
+    ]);
+    const dto = Object.assign(new SetPanDto(), { pan: PAN });
+    const result = await new VerificationService(supabase).setPan(
+      ORG,
+      USER,
+      dto,
+    );
+    expect(result.kycStatus).toBe('submitted');
+    const audit = calls.find(
+      (c) => c.table === 'organizer_audit_log' && c.method === 'insert',
+    )!;
+    const text = JSON.stringify(audit.args[0]);
+    expect(text).toContain('"from":"111A","to":"234F"');
+    expect(text).not.toContain(PAN);
   });
 });
 

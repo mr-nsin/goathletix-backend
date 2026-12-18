@@ -21,7 +21,7 @@ import {
   type InsightTicket,
 } from './organiser-participants.logic';
 
-const LIST_COLUMNS =
+export const LIST_COLUMNS =
   'id, event_id, attendee_name, attendee_email, attendee_phone, attendee_gender, attendee_birth_year, bib_number, status, price_inr, discount_inr, checked_in_at, created_at, form_answers, event_categories(label), events!inner(event_name, organizer_id)';
 const INSIGHT_COLUMNS =
   'status, price_inr, discount_inr, created_at, attendee_gender, attendee_birth_year, events!inner(organizer_id)';
@@ -34,7 +34,7 @@ interface DbError {
   message: string;
 }
 
-interface ListRow {
+export interface ListRow {
   id: string;
   event_id: string;
   attendee_name: string;
@@ -67,7 +67,7 @@ const FILTER_STATUSES: Record<ParticipantFilter, string[]> = {
   no_bib: ['confirmed', 'checked_in'],
 };
 
-const toParticipant = (r: ListRow) => ({
+export const toParticipant = (r: ListRow) => ({
   id: r.id,
   eventId: r.event_id,
   eventName: r.events.event_name,

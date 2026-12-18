@@ -15,6 +15,7 @@ import {
   type AuthUser,
 } from '../../auth/supabase-auth.guard';
 import { OrganiserManagerGuard } from '../organiser.guard';
+import { RequirePermission } from '../permissions';
 import {
   ImportParticipantsDto,
   ManualParticipantDto,
@@ -27,6 +28,7 @@ import { ParticipantsAdminService } from './participants-admin.service';
 export class ParticipantsAdminController {
   constructor(private readonly participants: ParticipantsAdminService) {}
 
+  @RequirePermission('participants.write')
   @Post()
   add(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -37,6 +39,7 @@ export class ParticipantsAdminController {
     return this.participants.addManual(organizerId, eventId, user.id, dto);
   }
 
+  @RequirePermission('participants.write')
   @Post('import')
   @HttpCode(200)
   import(
@@ -49,6 +52,7 @@ export class ParticipantsAdminController {
   }
 
   @Get('export')
+  @RequirePermission('participants.export')
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="participants.csv"')
   @Header('Cache-Control', 'no-store')

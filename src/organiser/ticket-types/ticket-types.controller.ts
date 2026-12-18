@@ -12,6 +12,7 @@ import { CurrentUser } from '../../auth/current-user.decorator';
 import { SupabaseAuthGuard } from '../../auth/supabase-auth.guard';
 import type { AuthUser } from '../../auth/supabase-auth.guard';
 import { OrganiserManagerGuard } from '../organiser.guard';
+import { RequirePermission } from '../permissions';
 import {
   CreateTicketTypeDto,
   UpdateTicketTypeDto,
@@ -23,6 +24,7 @@ import { TicketTypesService } from './ticket-types.service';
 export class TicketTypesController {
   constructor(private readonly types: TicketTypesService) {}
 
+  @RequirePermission('events.read')
   @Get()
   list(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -31,6 +33,7 @@ export class TicketTypesController {
     return this.types.list(organizerId, eventId);
   }
 
+  @RequirePermission('events.write')
   @Post()
   create(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,
@@ -41,6 +44,7 @@ export class TicketTypesController {
     return this.types.create(organizerId, user.id, eventId, dto);
   }
 
+  @RequirePermission('events.write')
   @Patch(':typeId')
   update(
     @Param('organizerId', ParseUUIDPipe) organizerId: string,

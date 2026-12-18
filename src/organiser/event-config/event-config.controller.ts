@@ -12,6 +12,7 @@ import { CurrentUser } from '../../auth/current-user.decorator';
 import { SupabaseAuthGuard } from '../../auth/supabase-auth.guard';
 import type { AuthUser } from '../../auth/supabase-auth.guard';
 import { OrganiserManagerGuard } from '../organiser.guard';
+import { RequirePermission } from '../permissions';
 import {
   DivisionsDto,
   FeesDto,
@@ -34,6 +35,7 @@ enum SurveyPhase {
 export class EventConfigController {
   constructor(private readonly config: EventConfigService) {}
 
+  @RequirePermission('settings.read')
   @Get('settings')
   getSettings(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -42,6 +44,7 @@ export class EventConfigController {
     return this.config.getSettings(o, e);
   }
 
+  @RequirePermission('settings.write')
   @Put('settings')
   putSettings(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -52,6 +55,7 @@ export class EventConfigController {
     return this.config.putSettings(o, e, user.id, dto);
   }
 
+  @RequirePermission('settings.read')
   @Get('fees')
   getFees(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -60,6 +64,7 @@ export class EventConfigController {
     return this.config.getFees(o, e);
   }
 
+  @RequirePermission('settings.write')
   @Put('fees')
   putFees(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -70,6 +75,7 @@ export class EventConfigController {
     return this.config.putFees(o, e, user.id, dto);
   }
 
+  @RequirePermission('settings.read')
   @Get('tabs')
   getTabs(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -78,6 +84,7 @@ export class EventConfigController {
     return this.config.getTabs(o, e);
   }
 
+  @RequirePermission('settings.write')
   @Put('tabs')
   putTabs(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -88,6 +95,7 @@ export class EventConfigController {
     return this.config.putTabs(o, e, user.id, dto);
   }
 
+  @RequirePermission('settings.read')
   @Get('surveys/:phase')
   getSurvey(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -97,6 +105,7 @@ export class EventConfigController {
     return this.config.getSurvey(o, e, phase);
   }
 
+  @RequirePermission('settings.write')
   @Put('surveys/:phase')
   putSurvey(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -108,6 +117,7 @@ export class EventConfigController {
     return this.config.putSurvey(o, e, user.id, phase, dto);
   }
 
+  @RequirePermission('settings.read')
   @Get('divisions')
   getDivisions(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -116,6 +126,7 @@ export class EventConfigController {
     return this.config.getDivisions(o, e);
   }
 
+  @RequirePermission('settings.write')
   @Put('divisions')
   putDivisions(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -126,6 +137,7 @@ export class EventConfigController {
     return this.config.putDivisions(o, e, user.id, dto);
   }
 
+  @RequirePermission('settings.read')
   @Get('ticket-design')
   getTicketDesign(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -134,6 +146,7 @@ export class EventConfigController {
     return this.config.getTicketDesign(o, e);
   }
 
+  @RequirePermission('settings.write')
   @Put('ticket-design')
   putTicketDesign(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -144,6 +157,7 @@ export class EventConfigController {
     return this.config.putTicketDesign(o, e, user.id, dto);
   }
 
+  @RequirePermission('settings.read')
   @Get('number-scheme')
   getNumberScheme(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -152,6 +166,7 @@ export class EventConfigController {
     return this.config.getNumberScheme(o, e);
   }
 
+  @RequirePermission('settings.write')
   @Put('number-scheme')
   putNumberScheme(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -162,6 +177,7 @@ export class EventConfigController {
     return this.config.putNumberScheme(o, e, user.id, dto);
   }
 
+  @RequirePermission('settings.read')
   @Get('form')
   getForm(
     @Param('organizerId', ParseUUIDPipe) o: string,
@@ -170,6 +186,7 @@ export class EventConfigController {
     return this.config.getForm(o, e);
   }
 
+  @RequirePermission('settings.write')
   @Put('form')
   putForm(
     @Param('organizerId', ParseUUIDPipe) o: string,

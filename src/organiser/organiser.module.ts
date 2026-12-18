@@ -9,6 +9,8 @@ import { OrganiserOpsController } from './organiser-ops.controller';
 import { OrganiserParticipantsService } from './organiser-participants.service';
 import { OrganiserManagerGuard } from './organiser.guard';
 import { OrganiserService } from './organiser.service';
+import { ReportsController } from './reports/reports.controller';
+import { ReportsService } from './reports/reports.service';
 
 @Module({
   imports: [AuthModule],
@@ -16,6 +18,7 @@ import { OrganiserService } from './organiser.service';
     OrganiserController,
     OrganiserEventsController,
     OrganiserOpsController,
+    ReportsController,
   ],
   providers: [
     OrganiserService,
@@ -23,6 +26,7 @@ import { OrganiserService } from './organiser.service';
     OrganiserEventLifecycleService,
     OrganiserParticipantsService,
     OrganiserCouponsService,
+    ReportsService,
     OrganiserManagerGuard,
   ],
   exports: [OrganiserManagerGuard],

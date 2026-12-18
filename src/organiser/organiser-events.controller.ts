@@ -18,6 +18,7 @@ import { CancelEventDto, PostponeEventDto } from './dto/lifecycle.dto';
 import { OrganiserEventLifecycleService } from './organiser-event-lifecycle.service';
 import { OrganiserEventsService } from './organiser-events.service';
 import { OrganiserManagerGuard } from './organiser.guard';
+import { RequirePermission } from './permissions';
 
 @Controller('organiser/:organizerId/events')
 @UseGuards(SupabaseAuthGuard, OrganiserManagerGuard)
@@ -27,11 +28,13 @@ export class OrganiserEventsController {
     private readonly lifecycle: OrganiserEventLifecycleService,
   ) {}
 
+  @RequirePermission('events.read')
   @Get()
   list(@Param('organizerId') organizerId: string) {
     return this.events.list(organizerId);
   }
 
+  @RequirePermission('events.read')
   @Get(':eventId')
   get(
     @Param('organizerId') organizerId: string,
@@ -40,6 +43,7 @@ export class OrganiserEventsController {
     return this.events.get(organizerId, eventId);
   }
 
+  @RequirePermission('events.write')
   @Post()
   create(
     @Param('organizerId') organizerId: string,
@@ -49,6 +53,7 @@ export class OrganiserEventsController {
     return this.events.create(organizerId, user.id, dto);
   }
 
+  @RequirePermission('events.write')
   @Patch(':eventId')
   update(
     @Param('organizerId') organizerId: string,
@@ -59,6 +64,7 @@ export class OrganiserEventsController {
     return this.events.update(organizerId, eventId, dto, user.id);
   }
 
+  @RequirePermission('events.publish')
   @Post(':eventId/publish')
   @HttpCode(200)
   publish(
@@ -68,6 +74,7 @@ export class OrganiserEventsController {
     return this.events.publish(organizerId, eventId);
   }
 
+  @RequirePermission('events.publish')
   @Post(':eventId/unpublish')
   @HttpCode(200)
   unpublish(
@@ -78,6 +85,7 @@ export class OrganiserEventsController {
     return this.lifecycle.unpublish(organizerId, user.id, eventId);
   }
 
+  @RequirePermission('events.publish')
   @Post(':eventId/pause-sales')
   @HttpCode(200)
   pauseSales(
@@ -88,6 +96,7 @@ export class OrganiserEventsController {
     return this.lifecycle.pauseSales(organizerId, user.id, eventId);
   }
 
+  @RequirePermission('events.publish')
   @Post(':eventId/resume-sales')
   @HttpCode(200)
   resumeSales(
@@ -98,6 +107,7 @@ export class OrganiserEventsController {
     return this.lifecycle.resumeSales(organizerId, user.id, eventId);
   }
 
+  @RequirePermission('events.publish')
   @Post(':eventId/cancel')
   @HttpCode(200)
   cancel(
@@ -109,6 +119,7 @@ export class OrganiserEventsController {
     return this.lifecycle.cancel(organizerId, user.id, eventId, dto);
   }
 
+  @RequirePermission('events.publish')
   @Post(':eventId/postpone')
   @HttpCode(200)
   postpone(
@@ -120,6 +131,7 @@ export class OrganiserEventsController {
     return this.lifecycle.postpone(organizerId, user.id, eventId, dto);
   }
 
+  @RequirePermission('events.write')
   @Post(':eventId/duplicate')
   duplicate(
     @Param('organizerId') organizerId: string,
@@ -129,6 +141,7 @@ export class OrganiserEventsController {
     return this.lifecycle.duplicate(organizerId, user.id, eventId);
   }
 
+  @RequirePermission('events.write')
   @Delete(':eventId')
   remove(
     @Param('organizerId') organizerId: string,
