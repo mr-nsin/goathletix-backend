@@ -1,0 +1,255 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { enumerateRoutes, type MatrixRoute } from './route-matrix';
+import { OWNERSHIP } from './ownership-registry';
+import { PERMISSIONS } from './permissions';
+
+/**
+ * Tenant-isolation matrix (GA-071 WP12). Every controller under src/ is discovered automatically.
+ * A route under organiser/:organizerId must sit behind SupabaseAuthGuard + OrganiserManagerGuard, take
+ * :organizerId as a UUID, and have an entry in ownership-registry.ts that points at a spec proving an
+ * id owned by another organiser is refused. Every other route must be classified below, so a new
+ * controller cannot slip in unnoticed. `npm test` fails when any of that is missing.
+ */
+
+const routes = enumerateRoutes();
+const ORGANISER_PREFIX = 'organiser/:organizerId';
+const isOrganiserRoute = (r: MatrixRoute) =>
+  r.fullPath === ORGANISER_PREFIX ||
+  r.fullPath.startsWith(`${ORGANISER_PREFIX}/`);
+const organiserRoutes = routes.filter(isOrganiserRoute);
+const otherRoutes = routes.filter((r) => !isOrganiserRoute(r));
+
+type Kind = 'public' | 'user' | 'staff' | 'internal';
+const KIND_GUARD: Record<Kind, string | null> = {
+  public: null,
+  user: 'SupabaseAuthGuard',
+  staff: 'PlatformStaffGuard',
+  internal: 'InternalKeyGuard',
+};
+
+/**
+ * Routes outside organiser/:organizerId. `public` ones read public data or are protected by a signed
+ * token and the public throttle; `user` ones act on the caller's own rows; none may take :organizerId.
+ */
+const OTHER: Record<string, { kind: Kind; why: string }> = {
+  'AppController.getHello': { kind: 'public', why: 'static greeting' },
+  'MeController.getMe': { kind: 'user', why: 'the caller own profile' },
+  'EventsController.findAll': { kind: 'public', why: 'published events' },
+  'EventsController.findDetails': {
+    kind: 'public',
+    why: 'published event page',
+  },
+  'EventsController.findOne': { kind: 'public', why: 'published event' },
+  'TaxonomyController.findAllSports': { kind: 'public', why: 'sport list' },
+  'PublicCertificatesController.verify': {
+    kind: 'public',
+    why: 'certificate code lookup; returns name, event and date only',
+  },
+  'PublicUnsubscribeController.preview': {
+    kind: 'public',
+    why: 'signed token',
+  },
+  'PublicUnsubscribeController.unsubscribe': {
+    kind: 'public',
+    why: 'signed token',
+  },
+  'PublicCouponController.validate': {
+    kind: 'public',
+    why: 'answers valid or not for a published event',
+  },
+  'PublicWaiversController.list': {
+    kind: 'public',
+    why: 'waivers an event shows at checkout',
+  },
+  'RegistrationsController.create': {
+    kind: 'public',
+    why: 'guest registration, rate limited',
+  },
+  'OrganiserController.me': {
+    kind: 'user',
+    why: 'memberships of the caller only',
+  },
+  'OrganiserController.apply': {
+    kind: 'user',
+    why: 'creates an organiser for the caller',
+  },
+  'InvitationAcceptController.accept': {
+    kind: 'user',
+    why: 'single-use token bound to the invited email',
+  },
+  'HolderRegistrationsController.requestCancellation': {
+    kind: 'user',
+    why: 'holderTicket: the ticket must belong to the caller',
+  },
+  'HolderRegistrationsController.requestChange': {
+    kind: 'user',
+    why: 'holderTicket: the ticket must belong to the caller',
+  },
+  'InternalRegistrationsController.releaseExpired': {
+    kind: 'internal',
+    why: 'shared internal key',
+  },
+  'StaffKycController.queue': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  'StaffKycController.review': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  'StaffKycController.approve': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  'StaffKycController.reject': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  'StaffKycController.reveal': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  'StaffPanRevealController.request': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  'StaffPanRevealController.approve': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  // HealthController is registered by the health module (GA-071 WP12): public liveness only.
+  'HealthController.live': { kind: 'public', why: 'liveness, no data' },
+  'HealthController.ready': { kind: 'public', why: 'database ping, no data' },
+};
+
+const SRC_ORGANISER = __dirname;
+
+describe('route matrix: discovery', () => {
+  it('finds the organiser routes it is meant to cover', () => {
+    expect(organiserRoutes.length).toBeGreaterThan(80);
+  });
+
+  it('classifies every route outside organiser/:organizerId', () => {
+    const unknown = otherRoutes.map((r) => r.id).filter((id) => !(id in OTHER));
+    expect(unknown).toEqual([]);
+  });
+
+  it('has no stale entry in the classification of other routes', () => {
+    const known = new Set(otherRoutes.map((r) => r.id));
+    const stale = Object.keys(OTHER).filter(
+      (id) => !known.has(id) && !id.startsWith('HealthController.'),
+    );
+    expect(stale).toEqual([]);
+  });
+
+  it('keeps other routes off :organizerId and behind the guard they declare', () => {
+    const bad: string[] = [];
+    for (const r of otherRoutes) {
+      const meta = OTHER[r.id];
+      if (!meta) continue;
+      if (r.pathParams.includes('organizerId')) bad.push(`${r.id} organizerId`);
+      const need = KIND_GUARD[meta.kind];
+      if (need && !r.guards.includes(need)) bad.push(`${r.id} lacks ${need}`);
+      if (meta.kind === 'public' && r.guards.includes('OrganiserManagerGuard'))
+        bad.push(`${r.id} public but organiser guard`);
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('route matrix: organiser routes', () => {
+  it('sits every route behind SupabaseAuthGuard and OrganiserManagerGuard', () => {
+    const bad = organiserRoutes
+      .filter(
+        (r) =>
+          !r.guards.includes('SupabaseAuthGuard') ||
+          !r.guards.includes('OrganiserManagerGuard'),
+      )
+      .map((r) => r.id);
+    expect(bad).toEqual([]);
+  });
+
+  it('puts the auth guard before the membership guard', () => {
+    const bad = organiserRoutes
+      .filter(
+        (r) =>
+          r.guards.indexOf('SupabaseAuthGuard') >
+          r.guards.indexOf('OrganiserManagerGuard'),
+      )
+      .map((r) => r.id);
+    expect(bad).toEqual([]);
+  });
+
+  it('takes :organizerId as a UUID on every route', () => {
+    const bad = organiserRoutes
+      .filter((r) => r.uuidPiped.organizerId !== true)
+      .map((r) => r.id);
+    expect(bad).toEqual([]);
+  });
+
+  it('takes every other :...Id path parameter as a UUID', () => {
+    const bad: string[] = [];
+    for (const r of organiserRoutes)
+      for (const p of r.pathParams.filter((x) => /Id$/.test(x)))
+        if (r.uuidPiped[p] !== true) bad.push(`${r.id} :${p}`);
+    expect(bad).toEqual([]);
+  });
+
+  it('names a permission that exists on every route', () => {
+    const bad = organiserRoutes
+      .filter((r) => !r.permission || !PERMISSIONS.includes(r.permission))
+      .map((r) => r.id);
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('route matrix: ownership registry', () => {
+  it('has an entry for every organiser route (add one, with a test, for a new route)', () => {
+    const missing = organiserRoutes
+      .map((r) => r.id)
+      .filter((id) => !(id in OWNERSHIP));
+    expect(missing).toEqual([]);
+  });
+
+  it('has no entry for a route that no longer exists', () => {
+    const known = new Set(organiserRoutes.map((r) => r.id));
+    expect(Object.keys(OWNERSHIP).filter((id) => !known.has(id))).toEqual([]);
+  });
+
+  it('allows organizerOnly only where the path has no other id', () => {
+    const bad = organiserRoutes
+      .filter((r) => 'organizerOnly' in (OWNERSHIP[r.id] ?? {}))
+      .filter((r) => r.pathParams.some((p) => p !== 'organizerId'))
+      .map((r) => r.id);
+    expect(bad).toEqual([]);
+  });
+
+  it('points every other route at a spec file that contains the named test', () => {
+    const bad: string[] = [];
+    for (const r of organiserRoutes) {
+      const entry = OWNERSHIP[r.id];
+      if (!entry) continue;
+      if ('organizerOnly' in entry) {
+        if (entry.organizerOnly.trim().length < 10)
+          bad.push(`${r.id}: give a reason`);
+        continue;
+      }
+      const file = path.join(SRC_ORGANISER, entry.spec);
+      if (!entry.spec.endsWith('.spec.ts') || !fs.existsSync(file)) {
+        bad.push(`${r.id}: ${entry.spec} not found`);
+        continue;
+      }
+      if (!fs.readFileSync(file, 'utf8').includes(entry.test))
+        bad.push(`${r.id}: "${entry.test}" not in ${entry.spec}`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('keeps the count of routes with a real ownership test visible', () => {
+    const tested = organiserRoutes.filter(
+      (r) => OWNERSHIP[r.id] && 'spec' in OWNERSHIP[r.id],
+    ).length;
+    expect(tested).toBeGreaterThanOrEqual(60);
+  });
+});

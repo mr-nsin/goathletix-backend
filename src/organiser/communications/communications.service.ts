@@ -323,7 +323,24 @@ export class CommunicationsService {
     return this.envelope(out, count ?? 0, page, limit);
   }
 
-  /** Public unsubscribe link. Writes one message_opt_outs row scoped to the organiser that sent the message. */
+  /** Read-only check for the GET of an unsubscribe link: says whether it is valid and for which channel. Changes nothing. */
+  previewUnsubscribe(token: string) {
+    const secret = process.env.UNSUBSCRIBE_SECRET;
+    if (!secret) {
+      this.logger.error('UNSUBSCRIBE_SECRET is not configured');
+      throw new InternalServerErrorException('Could not complete the request');
+    }
+    const payload = readUnsubscribeToken(secret, token);
+    if (
+      !payload ||
+      !(BROADCAST_CHANNELS as readonly string[]).includes(payload.c)
+    ) {
+      throw new NotFoundException('Link not valid');
+    }
+    return { valid: true, unsubscribed: false, channel: payload.c };
+  }
+
+  /** Public unsubscribe link, called by POST only. Writes one message_opt_outs row scoped to the organiser that sent the message. */
   async unsubscribe(token: string) {
     const secret = process.env.UNSUBSCRIBE_SECRET;
     if (!secret) {

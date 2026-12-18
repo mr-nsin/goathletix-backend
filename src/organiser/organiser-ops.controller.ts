@@ -36,7 +36,7 @@ export class OrganiserOpsController {
   @RequirePermission('participants.read')
   @Get('overview')
   overview(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Query() query: OverviewQueryDto,
   ) {
     return this.participants.overview(organizerId, query);
@@ -45,7 +45,7 @@ export class OrganiserOpsController {
   @RequirePermission('participants.read')
   @Get('participants')
   list(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Query() query: ParticipantsQueryDto,
   ) {
     return this.participants.list(organizerId, query);
@@ -54,7 +54,7 @@ export class OrganiserOpsController {
   @RequirePermission('participants.write')
   @Patch('participants/:ticketId')
   update(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('ticketId', ParseUUIDPipe) ticketId: string,
     @Body() dto: UpdateParticipantDto,
   ) {
@@ -65,7 +65,7 @@ export class OrganiserOpsController {
   @Post('participants/assign-bibs')
   @HttpCode(200)
   assignBibs(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Body() dto: AssignBibsDto,
   ) {
     return this.participants.assignBibs(organizerId, dto);
@@ -73,14 +73,14 @@ export class OrganiserOpsController {
 
   @RequirePermission('coupons.read')
   @Get('coupons')
-  listCoupons(@Param('organizerId') organizerId: string) {
+  listCoupons(@Param('organizerId', ParseUUIDPipe) organizerId: string) {
     return this.coupons.list(organizerId);
   }
 
   @RequirePermission('coupons.write')
   @Post('coupons')
   createCoupon(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Body() dto: CreateCouponDto,
   ) {
     return this.coupons.create(organizerId, dto);
@@ -89,7 +89,7 @@ export class OrganiserOpsController {
   @RequirePermission('coupons.write')
   @Patch('coupons/:couponId')
   updateCoupon(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('couponId', ParseUUIDPipe) couponId: string,
     @Body() dto: UpdateCouponDto,
   ) {

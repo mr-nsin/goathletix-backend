@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsIn,
+  IsUUID,
   IsInt,
   IsOptional,
   IsString,
@@ -55,8 +56,25 @@ export class RevealPanDto {
   @IsIn(PAN_REASONS)
   reason!: (typeof PAN_REASONS)[number];
 
+  /** An approved pan-reveal request. Required once dual control is set up (migration 20261219000001). */
+  @IsOptional()
+  @IsUUID()
+  requestId?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(500)
   note?: string;
+}
+
+/** A request to see one organiser's PAN. A different staff member must approve it. */
+export class PanRevealRequestDto {
+  @IsIn(PAN_REASONS)
+  reason!: (typeof PAN_REASONS)[number];
+
+  /** Why the PAN is needed, in plain words. Stored with the request. */
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  note!: string;
 }

@@ -89,13 +89,22 @@ export class CommunicationsController {
   }
 }
 
-/** No login. A GET with a side effect, as the brief asks: a mail scanner that prefetches the link will opt the person out. */
+/**
+ * No login. GET only says whether the link is valid (mail scanners and link previewers prefetch GETs,
+ * so a GET must never change anything). The opt-out is written by POST, from the button on the page.
+ */
 @Controller('unsubscribe')
 @UseGuards(PublicThrottleGuard)
 export class PublicUnsubscribeController {
   constructor(private readonly comms: CommunicationsService) {}
 
   @Get(':token')
+  preview(@Param('token') token: string) {
+    return this.comms.previewUnsubscribe(token);
+  }
+
+  @Post(':token')
+  @HttpCode(200)
   unsubscribe(@Param('token') token: string) {
     return this.comms.unsubscribe(token);
   }

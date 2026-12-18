@@ -11,6 +11,8 @@ type Result = { data: unknown; error: unknown };
 const ok = (data: unknown): Result => ({ data, error: null });
 
 const PAN = 'ABCDE1234F';
+/** First result of a reveal: the dual-control table probe says the migration is not applied. */
+const NO_TABLE: Result = { data: null, error: { code: 'PGRST205' } };
 const ORG = '33333333-3333-4333-8333-333333333333';
 const ACTOR = '11111111-1111-4111-8111-111111111111';
 
@@ -31,6 +33,9 @@ function supabaseWith(results: Result[], rpcResult: Result = ok(PAN)) {
       'order',
       'range',
       'maybeSingle',
+      'limit',
+      'is',
+      'single',
     ]) {
       builder[m] = (...args: unknown[]) => {
         calls.push({ table, method: m, args });
@@ -106,7 +111,7 @@ describe('StaffKycService', () => {
   });
 
   it('PAN never reaches logs, audit rows or errors', async () => {
-    const good = supabaseWith([]);
+    const good = supabaseWith([NO_TABLE]);
     const res = await new StaffKycService(good.supabase).revealPan(ORG, ACTOR, {
       reason: 'kyc_review',
     });
@@ -116,10 +121,13 @@ describe('StaffKycService', () => {
       p_actor: ACTOR,
       p_reason: 'kyc_review',
     });
-    expect(good.calls).toHaveLength(0); // no table write from here: the RPC audits itself
+    // no table write from here (only the table probe): the RPC audits itself
+    expect(
+      good.calls.filter((c) => c.method !== 'select' && c.method !== 'limit'),
+    ).toHaveLength(0);
     expect(logged.join(' ')).not.toContain(PAN);
 
-    const bad = supabaseWith([], {
+    const bad = supabaseWith([NO_TABLE], {
       data: null,
       error: { code: 'XX', message: `boom ${PAN}` },
     });
@@ -132,7 +140,7 @@ describe('StaffKycService', () => {
   });
 
   it('reveal endpoint sets Cache-Control: no-store', async () => {
-    const { supabase } = supabaseWith([]);
+    const { supabase } = supabaseWith([NO_TABLE]);
     const controller = new StaffKycController(new StaffKycService(supabase));
     const res = { setHeader: jest.fn() };
     await controller.reveal(

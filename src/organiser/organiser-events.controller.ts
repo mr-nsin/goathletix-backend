@@ -30,14 +30,14 @@ export class OrganiserEventsController {
 
   @RequirePermission('events.read')
   @Get()
-  list(@Param('organizerId') organizerId: string) {
+  list(@Param('organizerId', ParseUUIDPipe) organizerId: string) {
     return this.events.list(organizerId);
   }
 
   @RequirePermission('events.read')
   @Get(':eventId')
   get(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
   ) {
     return this.events.get(organizerId, eventId);
@@ -46,7 +46,7 @@ export class OrganiserEventsController {
   @RequirePermission('events.write')
   @Post()
   create(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateEventDto,
   ) {
@@ -56,7 +56,7 @@ export class OrganiserEventsController {
   @RequirePermission('events.write')
   @Patch(':eventId')
   update(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentUser() user: AuthUser,
     @Body() dto: UpdateEventDto,
@@ -68,7 +68,7 @@ export class OrganiserEventsController {
   @Post(':eventId/publish')
   @HttpCode(200)
   publish(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
   ) {
     return this.events.publish(organizerId, eventId);
@@ -78,7 +78,7 @@ export class OrganiserEventsController {
   @Post(':eventId/unpublish')
   @HttpCode(200)
   unpublish(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentUser() user: AuthUser,
   ) {
@@ -89,7 +89,7 @@ export class OrganiserEventsController {
   @Post(':eventId/pause-sales')
   @HttpCode(200)
   pauseSales(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentUser() user: AuthUser,
   ) {
@@ -100,7 +100,7 @@ export class OrganiserEventsController {
   @Post(':eventId/resume-sales')
   @HttpCode(200)
   resumeSales(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentUser() user: AuthUser,
   ) {
@@ -111,7 +111,7 @@ export class OrganiserEventsController {
   @Post(':eventId/cancel')
   @HttpCode(200)
   cancel(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentUser() user: AuthUser,
     @Body() dto: CancelEventDto,
@@ -123,7 +123,7 @@ export class OrganiserEventsController {
   @Post(':eventId/postpone')
   @HttpCode(200)
   postpone(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentUser() user: AuthUser,
     @Body() dto: PostponeEventDto,
@@ -134,7 +134,7 @@ export class OrganiserEventsController {
   @RequirePermission('events.write')
   @Post(':eventId/duplicate')
   duplicate(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentUser() user: AuthUser,
   ) {
@@ -144,7 +144,7 @@ export class OrganiserEventsController {
   @RequirePermission('events.write')
   @Delete(':eventId')
   remove(
-    @Param('organizerId') organizerId: string,
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentUser() user: AuthUser,
   ) {

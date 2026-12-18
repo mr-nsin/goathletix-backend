@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -22,9 +23,13 @@ import { TeamModule } from './organiser/team/team.module';
 import { EventDayModule } from './organiser/event-day/event-day.module';
 import { StaffModule } from './staff/staff.module';
 import { PublicThrottleModule } from './common/throttle/public-throttle.module';
+import { ApiThrottleGuard } from './common/throttle/api-throttle.guard';
+import { AuditInterceptor } from './common/audit/audit.interceptor';
+import { HealthModule } from './health/health.module';
 
 @Module({
   imports: [
+    HealthModule,
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     SupabaseModule,
@@ -48,6 +53,11 @@ import { PublicThrottleModule } from './common/throttle/public-throttle.module';
     PublicThrottleModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    // Global backstops. Guards run before controller guards; the interceptor runs after them.
+    { provide: APP_GUARD, useClass: ApiThrottleGuard },
+    { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
+  ],
 })
 export class AppModule {}

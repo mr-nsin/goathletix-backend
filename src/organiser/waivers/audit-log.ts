@@ -1,4 +1,5 @@
 import type { Logger } from '@nestjs/common';
+import { markAudited } from '../../common/audit/audit-context';
 import type { SupabaseService } from '../../supabase.service';
 
 export interface AuditEntry {
@@ -23,6 +24,7 @@ export async function writeAudit(
   logger: Logger,
   entry: AuditEntry,
 ): Promise<void> {
+  markAudited();
   try {
     const { error } = await supabase.client.from('organizer_audit_log').insert({
       organizer_id: entry.organizerId,

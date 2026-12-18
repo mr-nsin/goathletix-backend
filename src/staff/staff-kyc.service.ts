@@ -1,5 +1,7 @@
 import {
   ConflictException,
+  ForbiddenException,
+  ServiceUnavailableException,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -11,7 +13,11 @@ import {
   type ReadinessInput,
 } from '../organiser/verification/verification.logic';
 import { SupabaseService } from '../supabase.service';
-import type { KycQueueQueryDto, RevealPanDto } from './dto/staff.dto';
+import type {
+  KycQueueQueryDto,
+  PanRevealRequestDto,
+  RevealPanDto,
+} from './dto/staff.dto';
 
 /** Never select pan, pan_secret_id, account numbers or the address body: staff lists show last four and flags only. */
 const PRIVATE_COLUMNS =
@@ -35,6 +41,36 @@ interface DetailRow {
   declared_org_type: string | null;
   registration_number: string | null;
   signatory_name: string | null;
+}
+
+/** Approval stays valid for this long, and can be used once. */
+export const PAN_APPROVAL_WINDOW_MS = 10 * 60 * 1000;
+/** A request nobody approves is dropped after this long. */
+export const PAN_REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
+const REQUEST_COLUMNS =
+  'id, organizer_id, requested_by, reason, approved_by, approved_at, consumed_at, created_at';
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface RevealRequestRow {
+  id: string;
+  organizer_id: string;
+  requested_by: string;
+  reason: RevealPanDto['reason'];
+  approved_by: string | null;
+  approved_at: string | null;
+  consumed_at: string | null;
+  created_at: string;
+}
+
+/** PostgREST / Postgres codes for "this table is not there": the migration has not been applied yet. */
+export function isMissingTable(error: { code?: string; message?: string }) {
+  return (
+    error.code === 'PGRST205' ||
+    error.code === '42P01' ||
+    (/kyc_pan_reveal_requests/.test(error.message ?? '') &&
+      /(schema cache|does not exist)/.test(error.message ?? ''))
+  );
 }
 
 @Injectable()
@@ -197,25 +233,217 @@ export class StaffKycService {
     return this.decide(organizerId, actorId, 'rejected', note);
   }
 
-  /** Returns the PAN only to the caller; the RPC writes the audit row (reason and the fact of access, never the value). */
+  /**
+   * Step 1 of dual control: a staff member asks to see a PAN and says why. Nothing is revealed.
+   * Needs migration 20261219000001; until then this answers 503 and the single-staff reveal still works.
+   */
+  async requestPanReveal(
+    organizerId: string,
+    actorId: string,
+    dto: PanRevealRequestDto,
+  ) {
+    await this.loadPrivate(organizerId);
+    const { data, error } = await this.supabase.client
+      .from('kyc_pan_reveal_requests')
+      .insert({
+        organizer_id: organizerId,
+        requested_by: actorId,
+        reason: dto.reason,
+        note: dto.note,
+      })
+      .select('id')
+      .single();
+    if (error) {
+      if (isMissingTable(error)) this.dualControlUnavailable();
+      this.logger.error(`pan request -> ${error.code ?? 'error'}`);
+      throw new InternalServerErrorException('Could not save the request');
+    }
+    const requestId = String((data as Record<string, unknown>).id);
+    await writeAudit(this.supabase, {
+      organizerId,
+      actorUserId: actorId,
+      action: 'kyc.pan_request',
+      entityType: 'organizer_private',
+      entityId: organizerId,
+      summary: 'PAN reveal requested',
+      changes: { request_id: requestId, reason: dto.reason },
+    });
+    return {
+      request_id: requestId,
+      organizer_id: organizerId,
+      status: 'pending',
+      next: 'Ask another staff member to approve this request.',
+    };
+  }
+
+  /** Step 2: a DIFFERENT staff member approves. The requester may then reveal once within 10 minutes. */
+  async approvePanReveal(requestId: string, actorId: string) {
+    const row = await this.loadRequest(requestId);
+    if (row.requested_by === actorId) {
+      throw new ForbiddenException(
+        'A different staff member must approve your request',
+      );
+    }
+    if (row.approved_at) throw new ConflictException('Already approved');
+    if (Date.now() - Date.parse(row.created_at) > PAN_REQUEST_TTL_MS) {
+      throw new ConflictException('This request has expired. Make a new one.');
+    }
+    const { data, error } = await this.supabase.client
+      .from('kyc_pan_reveal_requests')
+      .update({
+        approved_by: actorId,
+        approved_at: new Date().toISOString(),
+      })
+      .eq('id', requestId)
+      .is('approved_at', null)
+      .select('id');
+    if (error) {
+      this.logger.error(`pan approve -> ${error.code ?? 'error'}`);
+      throw new InternalServerErrorException('Could not save the approval');
+    }
+    if (!data || data.length === 0) {
+      throw new ConflictException('Already approved');
+    }
+    await writeAudit(this.supabase, {
+      organizerId: row.organizer_id,
+      actorUserId: actorId,
+      action: 'kyc.pan_approve',
+      entityType: 'organizer_private',
+      entityId: row.organizer_id,
+      summary: 'PAN reveal approved',
+      changes: { request_id: requestId, requested_by: row.requested_by },
+    });
+    return {
+      request_id: requestId,
+      status: 'approved',
+      valid_for_minutes: PAN_APPROVAL_WINDOW_MS / 60000,
+    };
+  }
+
+  /**
+   * Returns the PAN only to the caller; the RPC writes the audit row (reason and the fact of access, never the value).
+   * With dual control set up the caller must pass the id of a request that ANOTHER staff member approved
+   * in the last 10 minutes; it works once. Without the table (migration not applied) the old single-staff
+   * behaviour stays, with a warning in the log.
+   */
   async revealPan(organizerId: string, actorId: string, dto: RevealPanDto) {
+    const dual = await this.dualControlReady();
+    let reason = dto.reason;
+    let consumedId: string | null = null;
+    let approver: string | null = null;
+    if (dual) {
+      if (!dto.requestId) {
+        throw new ForbiddenException(
+          'Revealing a PAN needs a second staff approver. Make a request, then ask another staff member to approve it.',
+        );
+      }
+      const row = await this.loadRequest(dto.requestId);
+      if (row.organizer_id !== organizerId || row.requested_by !== actorId) {
+        throw new ForbiddenException('This approval is not yours to use');
+      }
+      if (!row.approved_at || !row.approved_by) {
+        throw new ConflictException('This request has not been approved yet');
+      }
+      if (row.consumed_at) {
+        throw new ConflictException('This approval was already used');
+      }
+      if (Date.now() - Date.parse(row.approved_at) > PAN_APPROVAL_WINDOW_MS) {
+        throw new ConflictException(
+          'The approval has expired. Make a new request.',
+        );
+      }
+      const claim = await this.supabase.client
+        .from('kyc_pan_reveal_requests')
+        .update({ consumed_at: new Date().toISOString() })
+        .eq('id', row.id)
+        .is('consumed_at', null)
+        .select('id');
+      if (claim.error || !claim.data || claim.data.length === 0) {
+        throw new ConflictException('This approval was already used');
+      }
+      consumedId = row.id;
+      approver = row.approved_by;
+      reason = row.reason;
+    } else {
+      this.logger.warn(
+        'kyc_pan_reveal_requests is missing: PAN revealed with a single staff member. Apply supabase/pending/20261219000001_security_hardening.sql.',
+      );
+    }
+
     const rpc = await this.supabase.client.rpc('get_organizer_pan', {
       p_organizer: organizerId,
       p_actor: actorId,
-      p_reason: dto.reason,
+      p_reason: reason,
     });
     const error = rpc.error;
     if (error) {
+      if (consumedId) await this.releaseApproval(consumedId);
       if (String(error.message ?? '').includes('ORGANIZER_NOT_FOUND'))
         throw new NotFoundException('Organiser not found');
       this.logger.error(`pan reveal -> ${error.code ?? 'error'}`);
       throw new InternalServerErrorException('Could not read PAN');
     }
+    if (consumedId) {
+      await writeAudit(this.supabase, {
+        organizerId,
+        actorUserId: actorId,
+        action: 'kyc.pan_reveal',
+        entityType: 'organizer_private',
+        entityId: organizerId,
+        summary: 'PAN revealed with second approval',
+        changes: { request_id: consumedId, approved_by: approver, reason },
+      });
+    }
     return {
       organizer_id: organizerId,
-      reason: dto.reason,
+      reason,
       pan: (rpc.data as string | null) ?? null,
     };
+  }
+
+  /** True when the dual-control table exists. Any other failure also blocks (fail closed). */
+  private async dualControlReady(): Promise<boolean> {
+    const { error } = await this.supabase.client
+      .from('kyc_pan_reveal_requests')
+      .select('id')
+      .limit(1);
+    if (!error) return true;
+    if (isMissingTable(error)) return false;
+    this.logger.error(`pan dual control check -> ${error.code ?? 'error'}`);
+    throw new InternalServerErrorException('Could not read PAN');
+  }
+
+  private async loadRequest(requestId: string): Promise<RevealRequestRow> {
+    if (!UUID_RE.test(requestId))
+      throw new NotFoundException('Request not found');
+    const { data, error } = await this.supabase.client
+      .from('kyc_pan_reveal_requests')
+      .select(REQUEST_COLUMNS)
+      .eq('id', requestId)
+      .maybeSingle();
+    if (error) {
+      if (isMissingTable(error)) this.dualControlUnavailable();
+      this.fail('request', error);
+    }
+    if (!data) throw new NotFoundException('Request not found');
+    return data;
+  }
+
+  /** The PAN could not be read, so the approval is given back rather than burned. */
+  private async releaseApproval(id: string) {
+    await this.supabase.client
+      .from('kyc_pan_reveal_requests')
+      .update({ consumed_at: null })
+      .eq('id', id);
+  }
+
+  private dualControlUnavailable(): never {
+    this.logger.warn(
+      'kyc_pan_reveal_requests is missing: apply supabase/pending/20261219000001_security_hardening.sql',
+    );
+    throw new ServiceUnavailableException(
+      'Second-approver PAN reveal is not set up yet',
+    );
   }
 
   private async decide(

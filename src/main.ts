@@ -15,6 +15,10 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import { setGlobalDispatcher, ProxyAgent } from 'undici';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { buildCorsOptions } from './common/security/cors';
+import { requestIdMiddleware } from './common/security/request-id';
+import { securityHeadersMiddleware } from './common/security/security-headers.middleware';
 
 const proxyUrl =
   process.env.HTTPS_PROXY ||
@@ -59,8 +63,12 @@ if (proxyUrl) {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  app.enableCors();
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.disable('x-powered-by');
+  app.use(requestIdMiddleware);
+  app.use(securityHeadersMiddleware);
+  // Allowlist from CORS_ORIGINS; unknown origins get no CORS headers.
+  app.enableCors(buildCorsOptions());
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
   await app.listen(process.env.PORT ?? 3000);
 }

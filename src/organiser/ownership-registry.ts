@@ -1,0 +1,248 @@
+/**
+ * Ownership registry (GA-071 WP12). One entry per organiser route (`Controller.handler`), kept in step
+ * with the controllers by route-matrix.spec.ts: `npm test` fails when a route has no entry, when an
+ * entry names a route that is gone, or when the named test does not exist.
+ *
+ *  - { spec, test }: the spec file (path relative to src/organiser) and a string that must appear in
+ *    it as a test title or case id. The test must prove an id owned by another organiser is refused
+ *    (404/403) or never read or written.
+ *  - { organizerOnly }: allowed only for a route whose path has no id except :organizerId; the
+ *    OrganiserManagerGuard membership check is the control. Give the reason.
+ *
+ * A route that reads or writes by an id from its body (not the path) still needs a { spec, test }.
+ */
+export type OwnershipEntry =
+  { spec: string; test: string } | { organizerOnly: string };
+
+const T = 'tenant-isolation.spec.ts';
+const tenant = (id: string): OwnershipEntry => ({ spec: T, test: id });
+
+export const OWNERSHIP: Record<string, OwnershipEntry> = {
+  'AuditLogController.list': tenant('AuditLogController.list'),
+  'CertificatesController.update': tenant('CertificatesController.update'),
+  'CertificatesController.issue': tenant('CertificatesController.issue'),
+  'CommunicationsController.preview': tenant(
+    'CommunicationsController.preview',
+  ),
+  'CommunicationsController.create': tenant('CommunicationsController.create'),
+  'CommunicationsController.list': tenant('CommunicationsController.list'),
+  'CommunicationsController.get': tenant('CommunicationsController.get'),
+  'CommunicationsController.cancel': tenant('CommunicationsController.cancel'),
+  'CommunicationsController.log': tenant('CommunicationsController.log'),
+  'EventDayController.marks': tenant('EventDayController.marks'),
+  'EventDayController.mark': tenant('EventDayController.mark'),
+  'EventDayController.people': tenant('EventDayController.people'),
+  'EventDayController.history': tenant('EventDayController.history'),
+  'OrganiserEventsController.get': tenant('OrganiserEventsController.get'),
+  'OrganiserEventsController.update': tenant(
+    'OrganiserEventsController.update',
+  ),
+  'OrganiserEventsController.publish': tenant(
+    'OrganiserEventsController.publish',
+  ),
+  'OrganiserEventsController.unpublish': tenant(
+    'OrganiserEventsController.unpublish',
+  ),
+  'OrganiserEventsController.pauseSales': tenant(
+    'OrganiserEventsController.pauseSales',
+  ),
+  'OrganiserEventsController.resumeSales': tenant(
+    'OrganiserEventsController.resumeSales',
+  ),
+  'OrganiserEventsController.cancel': tenant(
+    'OrganiserEventsController.cancel',
+  ),
+  'OrganiserEventsController.postpone': tenant(
+    'OrganiserEventsController.postpone',
+  ),
+  'OrganiserEventsController.duplicate': tenant(
+    'OrganiserEventsController.duplicate',
+  ),
+  'OrganiserEventsController.remove': tenant(
+    'OrganiserEventsController.remove',
+  ),
+  'OrganiserOpsController.overview': tenant('OrganiserOpsController.overview'),
+  'OrganiserOpsController.list': tenant('OrganiserOpsController.list'),
+  'OrganiserOpsController.update': tenant('OrganiserOpsController.update'),
+  'OrganiserOpsController.assignBibs': tenant(
+    'OrganiserOpsController.assignBibs',
+  ),
+  'OrganiserOpsController.createCoupon': tenant(
+    'OrganiserOpsController.createCoupon',
+  ),
+  'OrganiserOpsController.updateCoupon': tenant(
+    'OrganiserOpsController.updateCoupon',
+  ),
+  'ParticipantsAdminController.add': tenant('ParticipantsAdminController.add'),
+  'ParticipantsAdminController.import': tenant(
+    'ParticipantsAdminController.import',
+  ),
+  'ParticipantsAdminController.export': tenant(
+    'ParticipantsAdminController.export',
+  ),
+  'RegistrationsAdminController.cancel': tenant(
+    'RegistrationsAdminController.cancel',
+  ),
+  'RegistrationsAdminController.markPaid': tenant(
+    'RegistrationsAdminController.markPaid',
+  ),
+  'RegistrationsAdminController.restore': tenant(
+    'RegistrationsAdminController.restore',
+  ),
+  'RegistrationsAdminController.changeRequests': tenant(
+    'RegistrationsAdminController.changeRequests',
+  ),
+  'RegistrationsAdminController.decide': tenant(
+    'RegistrationsAdminController.decide',
+  ),
+  'RegistrationsAdminController.redemptions': tenant(
+    'RegistrationsAdminController.redemptions',
+  ),
+  'ReportsController.sales': tenant('ReportsController.sales'),
+  'ReportsController.refundsDue': tenant('ReportsController.refundsDue'),
+  'ReportsController.participantsCsv': tenant(
+    'ReportsController.participantsCsv',
+  ),
+  'TeamController.revokeInvitation': tenant('TeamController.revokeInvitation'),
+  'TeamController.update': tenant('TeamController.update'),
+  'TeamController.deactivate': tenant('TeamController.deactivate'),
+  'TicketTypesController.list': tenant('TicketTypesController.list'),
+  'TicketTypesController.create': tenant('TicketTypesController.create'),
+  'TicketTypesController.update': tenant('TicketTypesController.update'),
+  'WaiversController.create': tenant('WaiversController.create'),
+  'WaiversController.update': tenant('WaiversController.update'),
+  'WaiversController.deactivate': tenant('WaiversController.deactivate'),
+  'WaiversController.coverage': tenant('WaiversController.coverage'),
+  'WaiversController.record': tenant('WaiversController.record'),
+  // Event configuration: one test walks every method against an event of another organiser.
+  'EventConfigController.getSettings': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.putSettings': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.getFees': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.putFees': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.getTabs': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.putTabs': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.getSurvey': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.putSurvey': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.getDivisions': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.putDivisions': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.getTicketDesign': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.putTicketDesign': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.getNumberScheme': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.putNumberScheme': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.getForm': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.putForm': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  // Body ids: the event ids in an invitation to a check-in member are checked against the organiser.
+  'TeamController.invite': {
+    spec: 'team/invitations.service.spec.ts',
+    test: 'limits a check_in invitation to events of this organiser',
+  },
+  'CertificatesController.list': {
+    organizerOnly: 'certificate templates are listed by organizer_id only',
+  },
+  'CertificatesController.create': {
+    organizerOnly:
+      'a template is created under the caller organizer_id; no other id in the request',
+  },
+  'OrganiserEventsController.list': {
+    organizerOnly: 'lists rows filtered by organizer_id',
+  },
+  'OrganiserEventsController.create': {
+    organizerOnly:
+      'inserts with organizer_id from the route; ticket categories are created with the new event',
+  },
+  'OrganiserOpsController.listCoupons': {
+    organizerOnly: 'lists rows filtered by organizer_id',
+  },
+  'ReportsController.summary': {
+    organizerOnly: 'sums only the events of the organizer in the route',
+  },
+  'TeamController.list': {
+    organizerOnly: 'lists members filtered by organizer_id',
+  },
+  'TeamController.listInvitations': {
+    organizerOnly: 'lists invitations filtered by organizer_id',
+  },
+  'WaiversController.list': {
+    organizerOnly: 'lists waivers filtered by organizer_id',
+  },
+  'VerificationController.get': {
+    organizerOnly:
+      'verification rows are keyed by organizer_id only; no other id in the request',
+  },
+  'VerificationController.profile': {
+    organizerOnly:
+      'verification rows are keyed by organizer_id only; no other id in the request',
+  },
+  'VerificationController.pan': {
+    organizerOnly:
+      'verification rows are keyed by organizer_id only; no other id in the request',
+  },
+  'VerificationController.address': {
+    organizerOnly:
+      'verification rows are keyed by organizer_id only; no other id in the request',
+  },
+  'VerificationController.bank': {
+    organizerOnly:
+      'verification rows are keyed by organizer_id only; no other id in the request',
+  },
+  'VerificationController.company': {
+    organizerOnly:
+      'verification rows are keyed by organizer_id only; no other id in the request',
+  },
+  'VerificationController.gst': {
+    organizerOnly:
+      'verification rows are keyed by organizer_id only; no other id in the request',
+  },
+  'VerificationController.submit': {
+    organizerOnly:
+      'verification rows are keyed by organizer_id only; no other id in the request',
+  },
+};

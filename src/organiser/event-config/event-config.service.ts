@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
+import { markAudited } from '../../common/audit/audit-context';
 import { isMissingColumn } from '../event-page/event-page.logic';
 import {
   DivisionsDto,
@@ -693,6 +694,7 @@ export class EventConfigService {
     action: string,
     changes: Row,
   ): Promise<void> {
+    markAudited();
     const { error } = await this.supabase.client
       .from('organizer_audit_log')
       .insert({
