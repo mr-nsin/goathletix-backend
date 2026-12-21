@@ -280,7 +280,13 @@ export class OrganiserEventLifecycleService {
         'This draft already has registrations, so it cannot be deleted',
       );
     }
-    await this.write(organizerId, eventId, { publication_status: 'archived' });
+    // deleted_at feeds the recycle bin's 30 day window; it is skipped until the pending SQL is applied.
+    await this.write(
+      organizerId,
+      eventId,
+      { publication_status: 'archived', deleted_at: new Date().toISOString() },
+      ['deleted_at'],
+    );
     await this.audit(organizerId, userId, eventId, 'event.delete', {
       summary: `Deleted the draft "${String(event.event_name)}"`,
     });

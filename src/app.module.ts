@@ -26,10 +26,14 @@ import { PublicThrottleModule } from './common/throttle/public-throttle.module';
 import { ApiThrottleGuard } from './common/throttle/api-throttle.guard';
 import { AuditInterceptor } from './common/audit/audit.interceptor';
 import { HealthModule } from './health/health.module';
+import { GrowthModule } from './organiser/growth/growth.module';
+import { WorkspaceModule } from './organiser/workspace/workspace.module';
 
 @Module({
   imports: [
     HealthModule,
+    GrowthModule,
+    WorkspaceModule,
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     SupabaseModule,

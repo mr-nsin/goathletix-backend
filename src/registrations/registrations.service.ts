@@ -16,6 +16,7 @@ import {
   sha256Hex,
 } from '../organiser/waivers/waivers.service';
 import { CreateRegistrationDto } from './dto/create-registration.dto';
+import { attributeOrder } from '../organiser/growth/attribution';
 import {
   abandonOrder,
   confirmOrder,
@@ -59,6 +60,14 @@ import {
   type WaiverRef,
 } from './sale-rules';
 import type { CategoryRow } from './registrations.logic';
+import {
+  divisionProblem,
+  surveyQuestions,
+  surveyRows,
+  teamProblem,
+  type DivisionRow,
+  type TeamTicket,
+} from './registration-config';
 
 interface EventRow {
   id: string;
@@ -76,7 +85,7 @@ interface EventRow {
   ticketing_mode: string;
 }
 
-type SaleCat = CategoryRow & SaleCategory;
+type SaleCat = CategoryRow & SaleCategory & TeamTicket;
 
 interface WaiverRow extends WaiverRef {
   body: string;
@@ -115,7 +124,7 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CATEGORY_COLUMNS =
-  'id, label, gender, capacity, slots_taken, price_inr, min_age, max_age, is_hidden, is_sold_out, sales_start_at, sales_end_at, max_per_order, age_as_on_date, event_price_tiers(id, label, price_inr, valid_from, valid_until)';
+  'id, label, gender, capacity, slots_taken, price_inr, min_age, max_age, is_hidden, is_sold_out, sales_start_at, sales_end_at, max_per_order, age_as_on_date, team_size_min, team_size_max, event_price_tiers(id, label, price_inr, valid_from, valid_until)';
 const SWEEP_EVERY_MS = 20_000;
 
 const isMissingTable = (e: { code?: string; message?: string } | null) =>
@@ -218,11 +227,13 @@ export class RegistrationsService {
     // Seats of abandoned paid orders come back before availability is judged.
     await this.sweep(client, ev.id);
 
-    const [cats, fields, fees, waivers] = await Promise.all([
+    const [cats, fields, fees, waivers, divisions, survey] = await Promise.all([
       this.categories(client, ev.id),
       this.formFields(client, ev.id),
       this.feeItems(client, ev.id),
       this.waiversFor(client, ev),
+      this.divisions(client, ev.id),
+      this.surveyQuestions(client, ev.id),
     ]);
     if (cats.error) this.fail('categories', cats.error);
     if (fields.error) this.fail('form fields', fields.error);
@@ -256,6 +267,8 @@ export class RegistrationsService {
 
     const eventDay = ev.start_date ?? today;
     const problems: string[] = [];
+    const survey_ = surveyRows(survey, dto.survey_answers);
+    if (survey_.error) problems.push(survey_.error);
     const prices: number[] = [];
 
     const tickets = dto.seats.map((seat, i) => {
@@ -271,6 +284,7 @@ export class RegistrationsService {
         return null;
       }
       const p = seat.participant;
+      let division: DivisionRow | null = null;
       if (!isIsoDate(p.birth_date) || p.birth_date >= today)
         problems.push(`${who}: enter a real date of birth`);
       else {
@@ -280,7 +294,12 @@ export class RegistrationsService {
           (cat.max_age !== null && age > cat.max_age)
         )
           problems.push(`${who}: ${cat.label} is not open to age ${age}`);
+        const d = divisionProblem(divisions, seat.division_id, age, p.gender);
+        if (d.problem) problems.push(`${who}: ${d.problem}`);
+        division = d.division;
       }
+      const team = teamProblem(cat, seat.team_name, seat.team_size);
+      if (team.problem) problems.push(`${who}: ${team.problem}`);
       if (
         (cat.gender === 'female' || cat.gender === 'male') &&
         p.gender !== cat.gender
@@ -311,7 +330,10 @@ export class RegistrationsService {
           gender: p.gender,
           birth_date: p.birth_date,
         },
-        answers: answers.rows,
+        answers: [...answers.rows, ...survey_.rows],
+        division_id: division?.id ?? null,
+        team_name: team.name,
+        team_size: team.size,
       };
     });
 
@@ -396,6 +418,8 @@ export class RegistrationsService {
       this.fail('create_registration', error);
     }
     const result = rpc.data as RegistrationResult;
+    if (dto.ref && !result.repeat)
+      await attributeOrder(this.supabase, ev.id, result.order_id, dto.ref);
     return this.finish(client, result, {
       ev,
       dto,
@@ -440,6 +464,9 @@ export class RegistrationsService {
         category_id: string;
         price_inr: number;
         participant: { full_name: string; birth_date: string };
+        division_id?: string | null;
+        team_name?: string | null;
+        team_size?: number | null;
       } | null)[];
       ip?: string;
     },
@@ -458,6 +485,7 @@ export class RegistrationsService {
         };
       }
 
+      await this.saveEntryDetails(client, result, c.tickets);
       await this.signWaivers(client, result, c);
 
       if (c.coupon) {
@@ -524,6 +552,78 @@ export class RegistrationsService {
         'Could not complete the registration',
       );
     }
+  }
+
+  /** The division and team of each ticket (the booking function does not take them). */
+  private async saveEntryDetails(
+    client: SupabaseService['client'],
+    result: RegistrationResult,
+    tickets:
+      | {
+          division_id?: string | null;
+          team_name?: string | null;
+          team_size?: number | null;
+        }[]
+      | (null | {
+          division_id?: string | null;
+          team_name?: string | null;
+          team_size?: number | null;
+        })[],
+  ) {
+    for (let i = 0; i < result.tickets.length; i++) {
+      const t = tickets[i];
+      if (!t || (!t.division_id && !t.team_name && !t.team_size)) continue;
+      const res = await client
+        .from('tickets')
+        .update({
+          ...(t.division_id ? { division_id: t.division_id } : {}),
+          ...(t.team_name ? { team_name: t.team_name } : {}),
+          ...(t.team_size ? { team_size: t.team_size } : {}),
+        })
+        .eq('id', result.tickets[i].id);
+      if (res.error) throw new Error(`entry details: ${res.error.message}`);
+    }
+  }
+
+  /** The event's divisions. No table (not applied) means none. */
+  private async divisions(
+    client: SupabaseService['client'],
+    eventId: string,
+  ): Promise<DivisionRow[]> {
+    const { data, error } = await client
+      .from('event_divisions')
+      .select('id, name, gender, min_age, max_age')
+      .eq('event_id', eventId)
+      .order('sort_order');
+    if (error) {
+      if (isMissingTable(error)) {
+        this.warnMissing('event_divisions');
+        return [];
+      }
+      this.fail('divisions', error);
+    }
+    return data ?? [];
+  }
+
+  /** The questions of the pre-event survey when the organiser switched it on. */
+  private async surveyQuestions(
+    client: SupabaseService['client'],
+    eventId: string,
+  ): Promise<string[]> {
+    const { data, error } = await client
+      .from('event_surveys')
+      .select('is_enabled, questions')
+      .eq('event_id', eventId)
+      .eq('phase', 'pre')
+      .maybeSingle();
+    if (error) {
+      if (isMissingTable(error)) {
+        this.warnMissing('event_surveys');
+        return [];
+      }
+      this.fail('survey', error);
+    }
+    return surveyQuestions(data);
   }
 
   /** One signature per accepted waiver per ticket: the participant, or a guardian for a minor when the waiver has a guardian clause. */

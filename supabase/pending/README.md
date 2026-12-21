@@ -14,5 +14,7 @@ Hand-run SQL that is NOT in `supabase/migrations/` on purpose: the Supabase GitH
 | 20261218000005_reports.sql | Report indexes | Applied (owner), objects not individually checked |
 | 20261218000006_roles_invitations.sql | Roles, invitations, event-scoped check-in, bank change time | Applied, verified 2026-12-18 |
 | 20261219000001_security_hardening.sql | Dual-control PAN reveal requests (kyc_pan_reveal_requests) | Applied (owner 2026-12-21), table verified |
+| 20261221000004_workspace_tasks_bin_branding.sql | Task manager table (organiser_tasks), events.deleted_at, organizers.brand_color | Not applied |
+| 20261221000003_growth_tools.sql | Tracking links, orders.source_code, lucky draw tables | Not applied |
 
 Irreversible scripts live in `../manual/` and are never listed here.

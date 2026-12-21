@@ -11,6 +11,9 @@ import { OrganiserParticipantsService } from './organiser-participants.service';
 import { ParticipantsAdminService } from './participants-admin/participants-admin.service';
 import { CouponExtrasService } from './registrations-admin/coupon-extras.service';
 import { RegistrationsAdminService } from './registrations-admin/registrations-admin.service';
+import { InsightsService } from './growth/insights.service';
+import { LuckyDrawService } from './growth/lucky-draw.service';
+import { TrackingLinksService } from './growth/tracking-links.service';
 import { ReportsService } from './reports/reports.service';
 import { InvitationsService } from './team/invitations.service';
 import { TeamService } from './team/team.service';
@@ -262,6 +265,18 @@ const CASES: Case[] = [
       new RegistrationsAdminService(s).markPaid(ORG, EVT, TICKET, USER),
   },
   {
+    id: 'RegistrationsAdminController.moveTicketType',
+    kind: 'refuse',
+    run: (s) =>
+      new RegistrationsAdminService(s).moveTicketType(
+        ORG,
+        EVT,
+        TICKET,
+        USER,
+        dto({ toCategoryId: OBJ }),
+      ),
+  },
+  {
     id: 'RegistrationsAdminController.changeRequests',
     kind: 'refuse',
     run: (s) =>
@@ -478,6 +493,54 @@ const CASES: Case[] = [
     id: 'ReportsController.participantsCsv',
     kind: 'refuse',
     run: (s) => new ReportsService(s).participantsCsv(ORG, EVT, USER, dto({})),
+  },
+  // ---- growth: insights, tracking links, lucky draw
+  {
+    id: 'GrowthController.insightsReport',
+    kind: 'refuse',
+    run: (s) => new InsightsService(s).insights(ORG, dto({ eventId: EVT })),
+  },
+  {
+    id: 'GrowthController.listLinks',
+    kind: 'refuse',
+    run: (s) => new TrackingLinksService(s).list(ORG, dto({ eventId: EVT })),
+  },
+  {
+    id: 'GrowthController.createLink',
+    kind: 'refuse',
+    run: (s) =>
+      new TrackingLinksService(s).create(
+        ORG,
+        USER,
+        dto({ eventId: EVT, kind: 'campaign', name: 'Test' }),
+      ),
+  },
+  {
+    id: 'GrowthController.updateLink',
+    kind: 'refuse',
+    run: (s) =>
+      new TrackingLinksService(s).update(ORG, USER, OBJ, dto({ name: 'Test' })),
+  },
+  {
+    id: 'GrowthController.listDraws',
+    kind: 'refuse',
+    run: (s) => new LuckyDrawService(s).list(ORG, dto({ eventId: EVT })),
+  },
+  {
+    id: 'GrowthController.runDraw',
+    kind: 'refuse',
+    run: (s) =>
+      new LuckyDrawService(s).run(ORG, USER, dto({ eventId: EVT, count: 1 })),
+  },
+  {
+    id: 'GrowthController.redrawWinner',
+    kind: 'refuse',
+    run: (s) => new LuckyDrawService(s).redraw(ORG, USER, OBJ, TICKET, dto({})),
+  },
+  {
+    id: 'GrowthController.winnersCsv',
+    kind: 'refuse',
+    run: (s) => new LuckyDrawService(s).winnersCsv(ORG, USER, OBJ),
   },
   // ---- event day
   {

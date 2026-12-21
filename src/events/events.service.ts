@@ -7,6 +7,9 @@ import {
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../supabase.service';
 import { isMissingColumn } from '../organiser/event-page/event-page.logic';
+import { cleanColour } from '../organiser/workspace/workspace.logic';
+import { sanitiseTabBody } from '../organiser/event-config/sanitise';
+import { surveyQuestions } from '../registrations/registration-config';
 import { GetEventsQueryDto } from './dto/get-events-query.dto';
 import {
   DEDUPE_KEYS,
@@ -274,6 +277,56 @@ export function shapeShowIf(
     op: rule.op === 'isnot' ? 'isnot' : 'is',
     value: typeof rule.value === 'string' ? rule.value : '',
   };
+}
+
+/** The organiser's own tabs for the public page, in their order. Bodies are cleaned again here: they are shown to every visitor. */
+export function shapeCustomTabs(
+  rows: {
+    id?: unknown;
+    title?: unknown;
+    body?: unknown;
+    sort_order?: unknown;
+  }[],
+) {
+  return [...rows]
+    .filter((r) => typeof r.title === 'string' && r.title.trim() !== '')
+    .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+    .slice(0, 12)
+    .map((r) => ({
+      id: typeof r.id === 'string' ? r.id : '',
+      title: (r.title as string).trim().slice(0, 60),
+      body: sanitiseTabBody(typeof r.body === 'string' ? r.body : ''),
+    }));
+}
+
+/** Divisions to pick at checkout (age band and gender are shown so a participant can choose, the server checks them again). */
+export function shapeDivisions(
+  rows: {
+    id?: unknown;
+    name?: unknown;
+    gender?: unknown;
+    min_age?: unknown;
+    max_age?: unknown;
+    sort_order?: unknown;
+  }[],
+) {
+  return [...rows]
+    .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
+    .map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      gender: typeof r.gender === 'string' ? r.gender : 'open',
+      min_age: typeof r.min_age === 'number' ? r.min_age : null,
+      max_age: typeof r.max_age === 'number' ? r.max_age : null,
+    }));
+}
+
+/** The pre-event survey, only when it is switched on and has questions. */
+export function shapeSurvey(
+  rows: { is_enabled?: unknown; questions?: unknown }[],
+): { questions: string[] } | null {
+  const questions = surveyQuestions(rows[0]);
+  return questions.length > 0 ? { questions } : null;
 }
 
 export function shapeReviews(rows: ReviewRow[]) {
@@ -718,6 +771,34 @@ export class EventsService {
     );
   }
 
+  /**
+   * The organiser's own wording and accent colour for the "Hosted by" block (organiser Branding page). `description` is old; `brand_color`
+   * arrives with supabase/pending/20261221000004_workspace_tasks_bin_branding.sql, so it is read apart and its absence changes nothing.
+   */
+  private async withBranding(organizer: unknown): Promise<unknown> {
+    const base = organizer as { id?: unknown } | null | undefined;
+    if (!base || typeof base !== 'object' || typeof base.id !== 'string')
+      return organizer ?? null;
+    for (const columns of ['description, brand_color', 'description']) {
+      const { data, error } = await this.supabase.client
+        .from('organizers')
+        .select(columns)
+        .eq('id', base.id)
+        .maybeSingle();
+      if (error) continue;
+      const row = (data ?? {}) as unknown as {
+        description?: string | null;
+        brand_color?: string | null;
+      };
+      return {
+        ...base,
+        description: row.description?.trim() || null,
+        brand_color: cleanColour(row.brand_color),
+      };
+    }
+    return organizer;
+  }
+
   async findAll(query: GetEventsQueryDto) {
     const { search, sport, city, state, difficulty, popular, family } = query;
     const page = query.page ?? 1;
@@ -923,6 +1004,9 @@ export class EventsService {
       reviewRows,
       ratingRows,
       formFieldRows,
+      customTabRows,
+      divisionRows,
+      surveyRows,
     ] = await Promise.all([
       Promise.resolve(
         client
@@ -1026,6 +1110,42 @@ export class EventsService {
             : first;
         },
       ),
+      // GA-071 WP9: what the organiser configured and checkout and the page now use (each isolated: a missing table gives []).
+      this.safeChildRows<{
+        id: string;
+        title: string;
+        body: string;
+        sort_order: number;
+      }>('findDetails:event_custom_tabs', () =>
+        client
+          .from('event_custom_tabs')
+          .select('id, title, body, sort_order')
+          .eq('event_id', id)
+          .order('sort_order', { ascending: true }),
+      ),
+      this.safeChildRows<{
+        id: string;
+        name: string;
+        gender: string;
+        min_age: number | null;
+        max_age: number | null;
+        sort_order: number;
+      }>('findDetails:event_divisions', () =>
+        client
+          .from('event_divisions')
+          .select('id, name, gender, min_age, max_age, sort_order')
+          .eq('event_id', id)
+          .order('sort_order', { ascending: true }),
+      ),
+      this.safeChildRows<{ is_enabled: boolean; questions: unknown }>(
+        'findDetails:event_surveys',
+        () =>
+          client
+            .from('event_surveys')
+            .select('is_enabled, questions')
+            .eq('event_id', id)
+            .eq('phase', 'pre'),
+      ),
     ]);
 
     const ticketRows = this.rowsOrThrow<TicketTypeRow>(
@@ -1065,6 +1185,17 @@ export class EventsService {
       organizer?: unknown;
     };
 
+    // The reason and the original date exist only after supabase/pending/20261218000003 is applied. Ask for them only when the
+    // event was cancelled or postponed, and never fail the page when the columns are missing.
+    if (event.status === 'cancelled' || event.status === 'postponed') {
+      const extra = await client
+        .from('events')
+        .select('cancel_reason, original_start_date')
+        .eq('id', id)
+        .maybeSingle();
+      if (!extra.error && extra.data) Object.assign(event, extra.data);
+    }
+
     // GA-071: organiser-saved jsonb sections, merged into the relational sections (deduped).
     const ticketTypes = shapeTicketTypes(ticketRows, todayInIst());
     const extrasCtx = {
@@ -1091,7 +1222,7 @@ export class EventsService {
     return {
       data: {
         event,
-        organizer: organizer ?? null,
+        organizer: await this.withBranding(organizer),
         ticket_types: ticketTypes,
         media: mergeUnique(
           shapeMedia(mediaRows),
@@ -1157,6 +1288,9 @@ export class EventsService {
         reviews: shapeReviews(reviewRows),
         rating_summary: ratingSummary,
         form_fields: shapeFormFields(formFieldRows),
+        custom_tabs: shapeCustomTabs(customTabRows),
+        divisions: shapeDivisions(divisionRows),
+        survey: shapeSurvey(surveyRows),
       },
     };
   }

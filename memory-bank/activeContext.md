@@ -264,3 +264,12 @@ this file must stay short enough to read every session. Append historical narrat
 - **Rendered QA:** `04 Delivery/GA-071-rendered-qa-2026-12-19.md` (42 pages, 4 widths, 2 themes, 0 overflow; 4 defects fixed). Event page content, signed-in screens and 32 pages' screenshots not checked.
 - **Owner SQL not yet applied:** `supabase/pending/20261219000001_security_hardening.sql`.
 - **Open:** OrganiserManagerGuard returns 500 for a non-UUID organiser id; KYC "needs more info" needs a CHECK change; hero search placeholder clipped on `/`; RPC integration tests on a local Postgres not built.
+
+## 2026-12-21 update (participant side, WP9, growth pack, operations pack, header and loading screen)
+- **Built:** My tickets with QR and Manage booking (`/account`, `/me/tickets`), organiser move-ticket-type, cancelled/postponed/paused banner, non-UUID organiser id now 404; WP9 divisions, pre-event survey, team entries, bib scheme (auto-assign on confirm), custom tabs; Insights, tracking links (campaigns/affiliates/referrals), lucky draw, social kit; war room, task manager, recycle bin, branding; animated header icons, modern notifications panel, larger sidebar text, loading skeleton, code resend timer.
+- **Modules registered in app.module.ts:** HealthModule, GrowthModule, WorkspaceModule.
+- **Owner SQL not yet applied:** `supabase/pending/20261221000003_growth_tools.sql` (tracking links, draws, orders.source_code) and `20261221000004_workspace_tasks_bin_branding.sql` (organiser_tasks, events.deleted_at, organizers.brand_color). Screens show a calm "not set up yet" notice until then.
+- **Still not live (organiser pages):** participant-hub (adds nothing over Participants), add-ons (needs payments), api-keys, integrations. Not built: WP11 results/waitlist/teams, guest manage-booking, organiser decision screen for participant cancellation requests, ticket transfer action, price-difference settlement.
+- **Never rendered signed in:** every new screen above. Backend 807 tests, frontend 289. Backend eslint reports pre-existing errors in main.ts, seed.ts, supabase.service.ts (untouched by this work).
+- **Website weight:** `next build` fails offline (Google Fonts blocked). Unused deps proven by grep: three, gsap, date-fns, @tiptap/extension-color, @fontsource-variable/manrope (keep jsdom: vitest needs it). public/ is 13 MB; logo.png 1.4 MB. Not yet changed.
+- **Git over the corporate proxy:** push with `git -c http.proxyAuthMethod=basic push ...` (default auth tries Kerberos and fails randomly with SEC_E_NO_CREDENTIALS).

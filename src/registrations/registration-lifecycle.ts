@@ -1,5 +1,6 @@
 import type { Logger } from '@nestjs/common';
 import type { SupabaseService } from '../supabase.service';
+import { assignSchemeBibs } from './bib-scheme';
 
 /**
  * What happens to a booking after it is written: confirming it (free orders at once, paid ones when an organiser marks them paid)
@@ -49,6 +50,41 @@ export function resetLifecycleWarnings() {
  * none is left reserved. Safe to repeat. Returns how many tickets it confirmed.
  */
 export async function confirmOrder(
+  client: Client,
+  logger: Logger,
+  orderId: string,
+  ticketId?: string,
+): Promise<number> {
+  const confirmed = await confirmTickets(client, logger, orderId, ticketId);
+  if (confirmed > 0) await numberConfirmed(client, logger, orderId);
+  return confirmed;
+}
+
+/**
+ * Gives the booking's newly confirmed entries their participant numbers when the organiser switched a number scheme on.
+ * Best effort: a failure is logged and never undoes the confirmation (the organiser can assign numbers from Participants).
+ */
+async function numberConfirmed(
+  client: Client,
+  logger: Logger,
+  orderId: string,
+) {
+  try {
+    const { data, error } = await client
+      .from('orders')
+      .select('event_context_id')
+      .eq('id', orderId)
+      .maybeSingle();
+    const eventId = (data as { event_context_id?: string } | null)
+      ?.event_context_id;
+    if (error || !eventId) return;
+    await assignSchemeBibs(client, logger, eventId, orderId);
+  } catch (err) {
+    logger.error(`numbering order ${orderId} failed: ${String(err)}`);
+  }
+}
+
+async function confirmTickets(
   client: Client,
   logger: Logger,
   orderId: string,

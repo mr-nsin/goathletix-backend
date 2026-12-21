@@ -12,6 +12,7 @@ import {
   IsUUID,
   Length,
   Matches,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -41,6 +42,11 @@ export class SeatDto {
   @ValidateNested() @Type(() => ParticipantDto) participant!: ParticipantDto;
   /** Answers keyed by field_key: the organiser's own questions, and the built-in ones (see BUILT_IN_FIELDS). */
   @IsOptional() @IsObject() answers?: Record<string, unknown>;
+  /** One of the event's divisions (see `divisions` in GET /events/:id/details). Required when the event has divisions that fit this participant. */
+  @IsOptional() @IsUUID() division_id?: string;
+  /** Team entries only: the team's name and head count. */
+  @IsOptional() @IsString() @Length(2, 60) team_name?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(50) team_size?: number;
 }
 
 export class WaiverAcceptanceDto {
@@ -71,6 +77,14 @@ export class CreateRegistrationDto {
   @ValidateNested({ each: true })
   @Type(() => WaiverAcceptanceDto)
   accepted_waivers?: WaiverAcceptanceDto[];
+  /** Answers to the pre-event survey, in the order of its questions (`survey.questions` in GET /events/:id/details). All optional. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  survey_answers?: string[];
   /** Cloudflare Turnstile token. Only read when the operator has set CAPTCHA_SECRET. */
   @IsOptional() @IsString() @Length(1, 2048) captcha_token?: string;
+  /** The `?ref=` code of a tracking link the visitor arrived through. Ignored unless it is an active link of this event. */
+  @IsOptional() @IsString() @Length(1, 40) ref?: string;
 }

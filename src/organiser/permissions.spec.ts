@@ -121,7 +121,7 @@ function guardFor(role: string | null, eventIds: string[] | null = null) {
 function ctxFor(route: Route, params: Record<string, string> = {}) {
   const request = {
     user: { id: 'u1' },
-    params: { organizerId: 'o1', ...params },
+    params: { organizerId: '00000000-0000-4000-8000-0000000000a1', ...params },
   };
   return {
     switchToHttp: () => ({ getRequest: () => request }),

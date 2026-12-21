@@ -86,6 +86,18 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
     kind: 'user',
     why: 'holderTicket: the ticket must belong to the caller',
   },
+  'HolderRegistrationsController.detail': {
+    kind: 'user',
+    why: 'tickets are read with buyer_id or attendee_user_id = the caller',
+  },
+  'HolderRegistrationsController.requests': {
+    kind: 'user',
+    why: 'the ticket is looked up by the caller first',
+  },
+  'MyTicketsController.list': {
+    kind: 'user',
+    why: 'lists only tickets where buyer_id or attendee_user_id = the caller',
+  },
   'InternalRegistrationsController.releaseExpired': {
     kind: 'internal',
     why: 'shared internal key',

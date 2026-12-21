@@ -21,11 +21,13 @@ import {
   CancelTicketDto,
   ChangeRequestsQueryDto,
   DecideChangeDto,
+  MoveTicketTypeDto,
   RedemptionsQueryDto,
   RequestCancellationDto,
   RequestChangeDto,
   ValidateCouponDto,
 } from './dto/registrations-admin.dto';
+import { HolderTicketsService } from './holder-tickets.service';
 import { RegistrationsAdminService } from './registrations-admin.service';
 import { PublicThrottleGuard } from '../../common/throttle/public-throttle.guard';
 
@@ -61,6 +63,26 @@ export class RegistrationsAdminController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.registrations.markPaid(organizerId, eventId, ticketId, user.id);
+  }
+
+  /** Owner or admin: move an entry to another ticket type of the event. No money moves; the price difference is audited. */
+  @RequirePermission('participants.write')
+  @Post('events/:eventId/registrations/:ticketId/move-ticket-type')
+  @HttpCode(200)
+  moveTicketType(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: MoveTicketTypeDto,
+  ) {
+    return this.registrations.moveTicketType(
+      organizerId,
+      eventId,
+      ticketId,
+      user.id,
+      dto,
+    );
   }
 
   @RequirePermission('participants.write')
@@ -111,7 +133,27 @@ export class RegistrationsAdminController {
 @Controller('me/tickets/:ticketId')
 @UseGuards(SupabaseAuthGuard)
 export class HolderRegistrationsController {
-  constructor(private readonly registrations: RegistrationsAdminService) {}
+  constructor(
+    private readonly registrations: RegistrationsAdminService,
+    private readonly tickets: HolderTicketsService,
+  ) {}
+
+  /** One of my tickets with its QR payload, the event's other ticket types, the policy and my requests. */
+  @Get()
+  detail(
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.tickets.detail(user.id, ticketId);
+  }
+
+  @Get('requests')
+  requests(
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.tickets.requestsFor(user.id, ticketId);
+  }
 
   @Post('cancellation-request')
   requestCancellation(
@@ -129,6 +171,18 @@ export class HolderRegistrationsController {
     @Body() dto: RequestChangeDto,
   ) {
     return this.registrations.requestChange(user.id, ticketId, dto);
+  }
+}
+
+/** Holder side: the signed-in person's own tickets. */
+@Controller('me/tickets')
+@UseGuards(SupabaseAuthGuard)
+export class MyTicketsController {
+  constructor(private readonly tickets: HolderTicketsService) {}
+
+  @Get()
+  list(@CurrentUser() user: AuthUser) {
+    return this.tickets.list(user.id);
   }
 }
 

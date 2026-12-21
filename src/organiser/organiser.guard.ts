@@ -5,6 +5,7 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -18,6 +19,9 @@ import {
   type OrganiserRole,
   type Permission,
 } from './permissions';
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Routes without @RequirePermission keep the original rule: owner or admin only. */
 const LEGACY_MANAGER_ROLES: OrganiserRole[] = ['owner', 'admin'];
@@ -56,6 +60,9 @@ export class OrganiserManagerGuard implements CanActivate {
     if (!userId || !organizerId) {
       throw new ForbiddenException('Not allowed');
     }
+
+    // A malformed id can never name an organiser: answer 404 without a Postgres round trip.
+    if (!UUID_RE.test(organizerId)) throw new NotFoundException('Not found');
 
     const required = this.required(context);
 

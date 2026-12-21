@@ -723,6 +723,7 @@ describe('duplicate and delete', () => {
     });
     expect(h.writes('events', 'update')).toContainEqual({
       publication_status: 'archived',
+      deleted_at: expect.any(String) as string,
     });
     expect(h.writes('events', 'delete')).toHaveLength(0);
 

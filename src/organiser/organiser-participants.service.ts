@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { SupabaseService } from '../supabase.service';
+import { assignSchemeBibs, loadScheme } from '../registrations/bib-scheme';
 import type {
   AssignBibsDto,
   OverviewQueryDto,
@@ -121,12 +122,47 @@ export class OrganiserParticipantsService {
       .range((page - 1) * limit, page * limit - 1);
     if (error) this.fail('list', error);
     const rows: unknown = data ?? [];
+    const list = rows as ListRow[];
+    // Real registrations keep their answers in registration_answers (the tickets.form_answers column is deprecated).
+    const answers = await this.answersFor(list.map((r) => r.id));
     return {
-      data: (rows as ListRow[]).map(toParticipant),
+      data: list.map((r) => {
+        const p = toParticipant(r);
+        const own = answers.get(r.id);
+        return own ? { ...p, form_answers: { ...p.form_answers, ...own } } : p;
+      }),
       total: count ?? 0,
       page,
       limit,
     };
+  }
+
+  /** Answers of these tickets as {question: answer}. A missing table or a failed read leaves the list without answers. */
+  private async answersFor(
+    ticketIds: string[],
+  ): Promise<Map<string, Record<string, string>>> {
+    const out = new Map<string, Record<string, string>>();
+    if (ticketIds.length === 0) return out;
+    const { data, error } = await this.supabase.client
+      .from('registration_answers')
+      .select('ticket_id, field_label, value_text')
+      .in('ticket_id', ticketIds);
+    if (error) {
+      this.logger.warn(`answers -> ${error.message}`);
+      return out;
+    }
+    const rows: unknown = data ?? [];
+    for (const a of rows as {
+      ticket_id: string;
+      field_label: string;
+      value_text: string | null;
+    }[]) {
+      if (!a.value_text) continue;
+      const m = out.get(a.ticket_id) ?? {};
+      m[a.field_label] = a.value_text;
+      out.set(a.ticket_id, m);
+    }
+    return out;
   }
 
   async overview(organizerId: string, query: OverviewQueryDto) {
@@ -217,7 +253,7 @@ export class OrganiserParticipantsService {
   async assignBibs(
     organizerId: string,
     dto: AssignBibsDto,
-  ): Promise<{ assigned: number }> {
+  ): Promise<{ assigned: number; unplaced?: number }> {
     const event = await this.supabase.client
       .from('events')
       .select('id')
@@ -226,6 +262,29 @@ export class OrganiserParticipantsService {
       .maybeSingle();
     if (event.error) this.fail('event', event.error);
     if (!event.data) throw new NotFoundException('Event not found');
+
+    // No start number: the saved number scheme decides (prefix, padding, blocks per division), page by page.
+    if (dto.start === undefined) {
+      const scheme = await loadScheme(this.supabase.client, dto.eventId);
+      if (!scheme)
+        throw new BadRequestException(
+          'Turn on a number scheme for this event, or send a start number',
+        );
+      try {
+        return await assignSchemeBibs(
+          this.supabase.client,
+          this.logger,
+          dto.eventId,
+          undefined,
+          scheme,
+        );
+      } catch (err) {
+        this.logger.error(`assign numbers -> ${String(err)}`);
+        throw new InternalServerErrorException(
+          'Could not complete that request',
+        );
+      }
+    }
 
     const { data, error } = await this.supabase.client
       .from('tickets')
@@ -240,7 +299,7 @@ export class OrganiserParticipantsService {
       (r) => !r.bib_number && PAID_STATUSES.includes(r.status),
     );
 
-    let next = dto.start;
+    let next: number = dto.start;
     for (const row of waiting) {
       while (used.has(String(next))) next += 1;
       const { error: updateError } = await this.supabase.client

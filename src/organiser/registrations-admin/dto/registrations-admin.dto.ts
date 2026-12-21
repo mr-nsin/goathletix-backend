@@ -117,6 +117,17 @@ export class RequestChangeDto {
   note?: string;
 }
 
+export class MoveTicketTypeDto {
+  @IsUUID()
+  toCategoryId!: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
 export class RedemptionsQueryDto {
   @IsOptional()
   @Type(() => Number)

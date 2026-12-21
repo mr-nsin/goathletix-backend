@@ -9,17 +9,19 @@ import {
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
 import { writeAudit } from '../verification/audit-log';
+import { categoryFull } from './holder-tickets.service';
 import { confirmOrder } from '../../registrations/registration-lifecycle';
 import type {
   CancelTicketDto,
   ChangeRequestsQueryDto,
   DecideChangeDto,
+  MoveTicketTypeDto,
   RequestCancellationDto,
   RequestChangeDto,
 } from './dto/registrations-admin.dto';
 
 const CHANGE_COLUMNS =
-  'id, event_id, ticket_id, kind, from_value, to_value, note, status, requested_by_email, decided_at, decision_note, applied_at, created_at';
+  'id, event_id, ticket_id, kind, from_value, to_value, to_category_id, note, status, requested_by_email, decided_at, decision_note, applied_at, created_at';
 const OPEN_TICKET = ['reserved', 'confirmed', 'checked_in'];
 
 interface DbError {
@@ -33,6 +35,7 @@ interface OwnedTicket {
   status: string;
   price_inr: number;
   discount_inr: number;
+  category_id?: string;
 }
 
 /** Message fragments raised by the 0033 functions, mapped to a client answer. */
@@ -204,7 +207,7 @@ export class RegistrationsAdminService {
     if (error) this.fail('change list', error);
     const total = count ?? 0;
     return {
-      data: data ?? [],
+      data: await this.withTicketTypeNames(data ?? []),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
   }
@@ -283,6 +286,7 @@ export class RegistrationsAdminService {
     if (!OPEN_TICKET.includes(ticket.status)) {
       throw new ConflictException('This entry cannot be changed');
     }
+    await this.assertChangesAllowed(ticket.event_id);
     if (dto.kind === 'ticket_type' && !dto.toCategoryId) {
       throw new BadRequestException('toCategoryId is required');
     }
@@ -291,6 +295,9 @@ export class RegistrationsAdminService {
     }
     if (dto.toCategoryId) {
       await this.sameEvent('event_categories', dto.toCategoryId, ticket);
+      if (dto.kind === 'ticket_type') {
+        await this.assertNotFull(dto.toCategoryId);
+      }
     }
     if (dto.toDivisionId) {
       await this.sameEvent('event_divisions', dto.toDivisionId, ticket);
@@ -328,6 +335,166 @@ export class RegistrationsAdminService {
     return { id: data?.id };
   }
 
+  /**
+   * Owner or admin moves an entry to another ticket type of the same event. No money moves: the entry keeps the price it was
+   * bought at, and the price difference (positive: the person owes the organiser, negative: the organiser owes the person) is
+   * recorded in the audit row to be settled outside the site. The database capacity trigger has the last word on a full type.
+   */
+  async moveTicketType(
+    organizerId: string,
+    eventId: string,
+    ticketId: string,
+    actorId: string,
+    dto: MoveTicketTypeDto,
+  ) {
+    const ticket = await this.ownedTicket(organizerId, ticketId);
+    if (ticket.event_id !== eventId)
+      throw new NotFoundException('Entry not found');
+    if (!OPEN_TICKET.includes(ticket.status)) {
+      throw new ConflictException(
+        'Only an active entry can be moved to another ticket type',
+      );
+    }
+    if (dto.toCategoryId === ticket.category_id) {
+      throw new BadRequestException('The entry is already on that ticket type');
+    }
+    const found = await this.supabase.client
+      .from('event_categories')
+      .select('id, label, price_inr, capacity, slots_taken, is_sold_out')
+      .eq('event_id', eventId)
+      .in('id', [dto.toCategoryId, ticket.category_id ?? dto.toCategoryId]);
+    if (found.error) this.fail('ticket types', found.error);
+    const types = (found.data ?? []) as unknown as {
+      id: string;
+      label: string;
+      price_inr: number | null;
+      capacity: number | null;
+      slots_taken: number | null;
+      is_sold_out: boolean | null;
+    }[];
+    const target = types.find((c) => c.id === dto.toCategoryId);
+    if (!target) throw new BadRequestException('Ticket type not available');
+    if (categoryFull(target)) {
+      throw new ConflictException('That ticket type is full');
+    }
+    const from = types.find((c) => c.id === ticket.category_id);
+
+    const update = await this.supabase.client
+      .from('tickets')
+      .update({ category_id: target.id, wave_id: null })
+      .eq('id', ticket.id)
+      .eq('event_id', eventId);
+    if (update.error) {
+      if (/sold out|check_violation/i.test(update.error.message)) {
+        throw new ConflictException('That ticket type is full');
+      }
+      this.fail('move ticket type', update.error);
+    }
+
+    const priceDifferenceInr = (target.price_inr ?? 0) - ticket.price_inr;
+    const owes =
+      priceDifferenceInr === 0
+        ? 'no price difference'
+        : priceDifferenceInr > 0
+          ? `participant owes the organiser Rs ${priceDifferenceInr}`
+          : `organiser owes the participant Rs ${-priceDifferenceInr}`;
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId,
+      actorUserId: actorId,
+      action: 'registration.move_ticket_type',
+      entityType: 'ticket',
+      entityId: ticket.id,
+      summary: `Moved from ${from?.label ?? 'a ticket type'} to ${target.label}: ${owes}, settled outside the site`,
+      changes: {
+        fromCategoryId: ticket.category_id ?? null,
+        toCategoryId: target.id,
+        priceDifferenceInr,
+        note: dto.note ?? null,
+      },
+    });
+    return {
+      ticketId: ticket.id,
+      fromCategoryId: ticket.category_id ?? null,
+      toCategoryId: target.id,
+      toLabel: target.label,
+      priceDifferenceInr,
+    };
+  }
+
+  /** Adds the target ticket type name and price to change requests, so the organiser sees names, not ids. */
+  private async withTicketTypeNames<
+    T extends { to_category_id?: string | null },
+  >(rows: T[]) {
+    const ids = [
+      ...new Set(rows.map((r) => r.to_category_id).filter(Boolean)),
+    ] as string[];
+    const names = new Map<string, { label: string; price_inr: number }>();
+    if (ids.length > 0) {
+      const cats = await this.supabase.client
+        .from('event_categories')
+        .select('id, label, price_inr')
+        .in('id', ids);
+      if (cats.error) {
+        this.logger.warn(`change target names -> ${cats.error.message}`);
+      }
+      for (const c of (cats.data ?? []) as unknown as {
+        id: string;
+        label: string;
+        price_inr: number | null;
+      }[]) {
+        names.set(c.id, { label: c.label, price_inr: c.price_inr ?? 0 });
+      }
+    }
+    return rows.map((r) => ({
+      ...r,
+      to_ticket_type: r.to_category_id
+        ? (names.get(r.to_category_id) ?? null)
+        : null,
+    }));
+  }
+
+  /** The organiser can switch participant edits off, or lock them from a date (event_settings). Missing row: allowed. */
+  private async assertChangesAllowed(eventId: string) {
+    const { data, error } = await this.supabase.client
+      .from('event_settings')
+      .select('participants_can_edit, edit_locked_at')
+      .eq('event_id', eventId)
+      .maybeSingle<{
+        participants_can_edit: boolean;
+        edit_locked_at: string | null;
+      }>();
+    if (error) {
+      this.logger.warn(`change policy -> ${error.code ?? 'error'}`);
+      return;
+    }
+    if (!data) return;
+    const locked =
+      data.edit_locked_at != null &&
+      new Date(data.edit_locked_at).getTime() <= Date.now();
+    if (data.participants_can_edit === false || locked) {
+      throw new ForbiddenException(
+        'The organiser has closed changes to entries for this event',
+      );
+    }
+  }
+
+  private async assertNotFull(categoryId: string) {
+    const { data, error } = await this.supabase.client
+      .from('event_categories')
+      .select('capacity, slots_taken, is_sold_out')
+      .eq('id', categoryId)
+      .maybeSingle<{
+        capacity: number | null;
+        slots_taken: number | null;
+        is_sold_out: boolean | null;
+      }>();
+    if (error) this.fail('ticket type', error);
+    if (data && categoryFull(data)) {
+      throw new ConflictException('That ticket type is full');
+    }
+  }
+
   private async ownedEvent(organizerId: string, eventId: string) {
     const { data, error } = await this.supabase.client
       .from('events')
@@ -346,7 +513,7 @@ export class RegistrationsAdminService {
     const { data, error } = await this.supabase.client
       .from('tickets')
       .select(
-        'id, event_id, status, price_inr, discount_inr, events!inner(organizer_id)',
+        'id, event_id, category_id, status, price_inr, discount_inr, events!inner(organizer_id)',
       )
       .eq('id', ticketId)
       .eq('events.organizer_id', organizerId)

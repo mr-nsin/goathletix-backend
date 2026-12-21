@@ -276,3 +276,44 @@ describe('EventsService.findDetails jsonb sections (GA-071)', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });
+
+import { shapeCustomTabs, shapeDivisions, shapeSurvey } from './events.service';
+
+describe('WP9 public config shapes', () => {
+  it('orders tabs, drops blank titles and cleans bodies', () => {
+    const tabs = shapeCustomTabs([
+      {
+        id: 'b',
+        title: 'Rules',
+        body: '<script>x</script><b>Hi</b>',
+        sort_order: 2,
+      },
+      { id: 'a', title: 'Kit', body: 'Bring shoes', sort_order: 1 },
+      { id: 'c', title: ' ', body: 'x', sort_order: 0 },
+    ]);
+    expect(tabs.map((t) => t.title)).toEqual(['Kit', 'Rules']);
+    expect(tabs[1].body).toBe('<b>Hi</b>');
+  });
+
+  it('shapes divisions and an enabled survey only', () => {
+    expect(
+      shapeDivisions([
+        {
+          id: 'd',
+          name: 'Open',
+          gender: 'open',
+          min_age: null,
+          max_age: 40,
+          sort_order: 0,
+        },
+      ]),
+    ).toEqual([
+      { id: 'd', name: 'Open', gender: 'open', min_age: null, max_age: 40 },
+    ]);
+    expect(shapeSurvey([{ is_enabled: false, questions: ['a'] }])).toBeNull();
+    expect(shapeSurvey([{ is_enabled: true, questions: ['a'] }])).toEqual({
+      questions: ['a'],
+    });
+    expect(shapeSurvey([])).toBeNull();
+  });
+});

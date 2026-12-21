@@ -341,7 +341,12 @@ describe('EventsService.findDetails', () => {
     expect(data.resources).toEqual([]);
     expect(data.offers).toEqual([]);
     expect(data.itinerary_days).toEqual([]);
-    expect(data.organizer).toEqual(EVENT_ROW.organizer);
+    // The organiser block also carries the organiser's bio and accent colour (null when none is set).
+    expect(data.organizer).toEqual({
+      ...EVENT_ROW.organizer,
+      description: null,
+      brand_color: null,
+    });
     expect(data.event).toEqual({
       id: EVENT_ID,
       event_name: 'Hill Run',

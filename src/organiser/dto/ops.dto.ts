@@ -49,7 +49,8 @@ export class UpdateParticipantDto {
 
 export class AssignBibsDto {
   @IsUUID() eventId!: string;
-  @IsInt() @Min(1) @Max(1_000_000) start!: number;
+  /** Omit it to use the event's saved number scheme (prefix, padding, division blocks). */
+  @Optional() @IsInt() @Min(1) @Max(1_000_000) start?: number;
 }
 
 export class CreateCouponDto {

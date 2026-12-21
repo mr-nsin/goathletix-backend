@@ -16,6 +16,10 @@ export type OwnershipEntry =
 
 const T = 'tenant-isolation.spec.ts';
 const tenant = (id: string): OwnershipEntry => ({ spec: T, test: id });
+const W = (id: string): OwnershipEntry => ({
+  spec: 'workspace/workspace.service.spec.ts',
+  test: id,
+});
 
 export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'AuditLogController.list': tenant('AuditLogController.list'),
@@ -86,6 +90,9 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'RegistrationsAdminController.markPaid': tenant(
     'RegistrationsAdminController.markPaid',
   ),
+  'RegistrationsAdminController.moveTicketType': tenant(
+    'RegistrationsAdminController.moveTicketType',
+  ),
   'RegistrationsAdminController.restore': tenant(
     'RegistrationsAdminController.restore',
   ),
@@ -103,6 +110,14 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'ReportsController.participantsCsv': tenant(
     'ReportsController.participantsCsv',
   ),
+  'GrowthController.insightsReport': tenant('GrowthController.insightsReport'),
+  'GrowthController.listLinks': tenant('GrowthController.listLinks'),
+  'GrowthController.createLink': tenant('GrowthController.createLink'),
+  'GrowthController.updateLink': tenant('GrowthController.updateLink'),
+  'GrowthController.listDraws': tenant('GrowthController.listDraws'),
+  'GrowthController.runDraw': tenant('GrowthController.runDraw'),
+  'GrowthController.redrawWinner': tenant('GrowthController.redrawWinner'),
+  'GrowthController.winnersCsv': tenant('GrowthController.winnersCsv'),
   'TeamController.revokeInvitation': tenant('TeamController.revokeInvitation'),
   'TeamController.update': tenant('TeamController.update'),
   'TeamController.deactivate': tenant('TeamController.deactivate'),
@@ -244,5 +259,23 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'VerificationController.submit': {
     organizerOnly:
       'verification rows are keyed by organizer_id only; no other id in the request',
+  },
+  // Workspace pages (war room, task manager, recycle bin, branding): see workspace/workspace.service.spec.ts.
+  'WarRoomController.snapshot': W('WarRoomController.snapshot'),
+  'TasksController.list': W('TasksController.list'),
+  'TasksController.create': W('TasksController.create'),
+  'TasksController.template': W('TasksController.template'),
+  'TasksController.update': W('TasksController.update'),
+  'TasksController.remove': W('TasksController.remove'),
+  'RecycleBinController.list': {
+    organizerOnly: 'lists archived events filtered by organizer_id',
+  },
+  'RecycleBinController.restore': W('RecycleBinController.restore'),
+  'RecycleBinController.purge': W('RecycleBinController.purge'),
+  'BrandingController.get': {
+    organizerOnly: 'reads the organizers row with the id from the route only',
+  },
+  'BrandingController.save': {
+    organizerOnly: 'updates the organizers row with the id from the route only',
   },
 };

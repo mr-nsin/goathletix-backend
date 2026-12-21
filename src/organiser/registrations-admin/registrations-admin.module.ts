@@ -5,9 +5,11 @@ import { OrganiserManagerGuard } from '../organiser.guard';
 import { CouponExtrasService } from './coupon-extras.service';
 import {
   HolderRegistrationsController,
+  MyTicketsController,
   PublicCouponController,
   RegistrationsAdminController,
 } from './registrations-admin.controller';
+import { HolderTicketsService } from './holder-tickets.service';
 import { RegistrationsAdminService } from './registrations-admin.service';
 
 /** SupabaseService comes from the global SupabaseModule; the guards only need it. */
@@ -16,10 +18,12 @@ import { RegistrationsAdminService } from './registrations-admin.service';
   controllers: [
     RegistrationsAdminController,
     HolderRegistrationsController,
+    MyTicketsController,
     PublicCouponController,
   ],
   providers: [
     RegistrationsAdminService,
+    HolderTicketsService,
     CouponExtrasService,
     SupabaseAuthGuard,
     OrganiserManagerGuard,

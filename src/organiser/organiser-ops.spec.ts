@@ -27,6 +27,7 @@ function supabaseWith(...results: Result[]) {
       'eq',
       'in',
       'is',
+      'not',
       'or',
       'order',
       'range',
@@ -226,6 +227,70 @@ describe('OrganiserParticipantsService', () => {
       [{ bib_number: '102' }],
       [{ bib_number: '103' }],
     ]);
+  });
+});
+
+describe('assign bibs from the number scheme', () => {
+  it('refuses when no start is sent and no scheme is on', async () => {
+    const { supabase } = supabaseWith(ok({ id: 'e1' }), ok(null));
+    await expect(
+      new OrganiserParticipantsService(supabase).assignBibs('org-1', {
+        eventId: 'e1',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('numbers with the saved prefix and padding', async () => {
+    const { supabase, argsOf } = supabaseWith(
+      ok({ id: 'e1' }),
+      ok({
+        enabled: true,
+        prefix: 'M',
+        start_number: 5,
+        pad_digits: 3,
+        ranges: [],
+      }),
+      ok([{ id: 'a', division_id: null }]),
+      ok([]),
+    );
+    const r = await new OrganiserParticipantsService(supabase).assignBibs(
+      'org-1',
+      { eventId: 'e1' },
+    );
+    expect(r).toEqual({ assigned: 1, unplaced: 0 });
+    expect(argsOf('tickets', 'update')).toEqual([[{ bib_number: 'M005' }]]);
+  });
+});
+
+describe('participants list answers', () => {
+  it('adds the registration answers to each participant', async () => {
+    const row = {
+      id: 't1',
+      event_id: 'e1',
+      attendee_name: 'A',
+      attendee_email: null,
+      attendee_phone: null,
+      attendee_gender: null,
+      attendee_birth_year: null,
+      bib_number: null,
+      status: 'confirmed',
+      price_inr: 0,
+      discount_inr: 0,
+      checked_in_at: null,
+      created_at: 'x',
+      form_answers: null,
+      event_categories: null,
+      events: { event_name: 'E' },
+    };
+    const { supabase } = supabaseWith(
+      ok([row], 1),
+      ok([{ ticket_id: 't1', field_label: 'T-shirt size', value_text: 'M' }]),
+    );
+    const r = await new OrganiserParticipantsService(supabase).list(
+      'org-1',
+      {},
+    );
+    expect(r.data[0].form_answers).toEqual({ 'T-shirt size': 'M' });
   });
 });
 

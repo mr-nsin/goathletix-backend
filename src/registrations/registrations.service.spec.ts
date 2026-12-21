@@ -722,3 +722,141 @@ describe('releasing expired holds', () => {
     ).toBe(true);
   });
 });
+
+describe('divisions, survey and teams', () => {
+  const DIV = '55555555-5555-4555-8555-555555555555';
+  const MEN = '66666666-6666-4666-8666-666666666666';
+  const divs = [
+    {
+      id: DIV,
+      name: 'Women 30 to 39',
+      gender: 'female',
+      min_age: 30,
+      max_age: 39,
+    },
+    { id: MEN, name: 'Men open', gender: 'male', min_age: null, max_age: null },
+  ];
+  const free = ok({
+    order_id: 'ord',
+    order_number: 'GA-1',
+    status: 'pending_payment',
+    total_inr: 0,
+    repeat: false,
+    tickets: [
+      {
+        id: 't1',
+        ticket_number: 'x',
+        qr_payload: 'p',
+        qr_svg: 's',
+        participant_id: 'p1',
+      },
+    ],
+  });
+  const freeCat = ok([category({ price_inr: 0 })]);
+
+  it('asks for a division when one fits, and saves it on the ticket', async () => {
+    const m = mock({
+      tables: { event_categories: freeCat, event_divisions: ok(divs) },
+      rpcs: { create_registration: free },
+    });
+    const e = await reject(m.service.create(payload()));
+    expect(msg(e)).toContain('choose a division');
+
+    const m2 = mock({
+      tables: { event_categories: freeCat, event_divisions: ok(divs) },
+      rpcs: { create_registration: free },
+    });
+    await m2.service.create(payload({ seats: [seat({ division_id: DIV })] }));
+    const update = m2.calls.find(
+      (c) =>
+        c.table === 'tickets' &&
+        c.method === 'update' &&
+        JSON.stringify(c.args).includes(DIV),
+    );
+    expect(update).toBeDefined();
+  });
+
+  it('refuses a division the participant does not fit (gender or age)', async () => {
+    const m = mock({
+      tables: { event_categories: freeCat, event_divisions: ok(divs) },
+      rpcs: { create_registration: free },
+    });
+    const e = await reject(
+      m.service.create(payload({ seats: [seat({ division_id: MEN })] })),
+    );
+    expect(msg(e)).toContain('not open to this participant');
+    expect(m.rpcCalls.map((c) => c.name)).not.toContain('create_registration');
+  });
+
+  it('puts survey answers on every ticket and rejects extra answers', async () => {
+    const m = mock({
+      tables: {
+        event_categories: freeCat,
+        event_surveys: ok({
+          is_enabled: true,
+          questions: ['How did you hear about us?', 'Any message?'],
+        }),
+      },
+      rpcs: { create_registration: free },
+    });
+    await m.service.create(payload({ survey_answers: ['A friend', ''] }));
+    const rpc = m.rpcCalls.find((c) => c.name === 'create_registration');
+    const answers = (
+      rpc!.args.p as {
+        tickets: {
+          answers: {
+            field_key: string;
+            field_label: string;
+            value_text: string;
+          }[];
+        }[];
+      }
+    ).tickets[0].answers;
+    expect(answers).toEqual([
+      expect.objectContaining({
+        field_key: 'survey_pre_1',
+        field_label: 'How did you hear about us?',
+        value_text: 'A friend',
+      }),
+    ]);
+
+    const off = mock({
+      tables: { event_surveys: ok({ is_enabled: false, questions: ['x'] }) },
+    });
+    const e = await reject(
+      off.service.create(payload({ survey_answers: ['hello'] })),
+    );
+    expect(msg(e)).toContain('More survey answers than questions');
+  });
+
+  it('needs a team name and a size inside the limits for a team ticket', async () => {
+    const team = ok([
+      category({ price_inr: 0, team_size_min: 5, team_size_max: 11 }),
+    ]);
+    const e1 = await reject(
+      mock({ tables: { event_categories: team } }).service.create(payload()),
+    );
+    expect(msg(e1)).toContain('enter a team name');
+    const e2 = await reject(
+      mock({ tables: { event_categories: team } }).service.create(
+        payload({ seats: [seat({ team_name: 'Pune XI', team_size: 3 })] }),
+      ),
+    );
+    expect(msg(e2)).toContain('between 5 and 11');
+    const m = mock({
+      tables: { event_categories: team },
+      rpcs: { create_registration: free },
+    });
+    await m.service.create(
+      payload({ seats: [seat({ team_name: 'Pune XI', team_size: 8 })] }),
+    );
+    expect(
+      m.calls.some(
+        (c) =>
+          c.table === 'tickets' &&
+          c.method === 'update' &&
+          JSON.stringify(c.args).includes('Pune XI'),
+      ),
+    ).toBe(true);
+  });
+});
