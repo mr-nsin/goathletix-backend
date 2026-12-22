@@ -301,3 +301,8 @@ this file must stay short enough to read every session. Append historical narrat
 - **Audit note:** `/organiser/participants` is not a route. The real path is `/organiser/registrations`.
 - **STAFF_USER_IDS facts:** see GA-073. Needs two or more distinct staff ids for the two-person PAN reveal; read at backend start.
 - **New note:** `04 Delivery/GA-073-admin-console.md` (platform admin dashboard for events, organisers, sellers, coaches, academies).
+
+## 2026-12-22 — all pending SQL applied
+- Owner applied 20261221000003/04 and 20261222000001..04. Verified read-only over the PostgREST schema description: tickets.transferred_at, organizer_private.kyc_requested_fields, function assign_bibs, events_results, events_waitlist, events_waitlist_invites, team_members, organiser_api_keys, organiser_tracking_links, organiser_draws, organiser_tasks, orders.source_code, events.deleted_at, organizers.brand_color all present. The widened kyc_status CHECK cannot be seen over REST (owner ran their own verify).
+- **No pending SQL remains.** The new screens no longer show "not set up yet".
+- "Powered by GoAthletix" now shows once on the dashboard (the footer); removed from the old Participants screen and the shortcuts dialog. Certificate and ticket-design credit lines are user toggles on locked screens and stay.
