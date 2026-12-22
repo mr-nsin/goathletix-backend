@@ -289,3 +289,7 @@ this file must stay short enough to read every session. Append historical narrat
 - **One route placement to review:** KYC "needs more info" mounted on the staff controller `POST /staff/organisers/:orgId/kyc/request-more-info` (not `/organiser/:orgId`), because the sibling KYC approve/reject are staff-only; owner may want to move it.
 - **Still not done, in scope:** rendered walkthrough signed in (none of the new screens seen in a browser); add-ons and payment/email/WhatsApp/storage providers; Overview redesign (locked, needs explicit approval); site-weight cleanup.
 - **GA-072 opened** for the next slice: shorter sport-aware Create Event form, ticket-confirmation layout styles, platform communications tab per participant, WhatsApp template configurator, event info page redesign, post-purchase feedback modal.
+
+## 2026-12-22 — SQL state update
+- **Applied by owner 2026-12-22:** supabase/pending/20261221000003_growth_tools.sql and supabase/pending/20261221000004_workspace_tasks_bin_branding.sql. Growth tools (tracking links, lucky draw, orders.source_code) and workspace tools (organiser_tasks, events.deleted_at, organizers.brand_color) are now live; the "not set up yet" notices on Insights/Campaigns/Affiliates/Referrals/Lucky draw and Task manager/Recycle bin/Branding should clear.
+- **Still not applied:** 20261222000001 (tickets.transferred_at), 20261222000002 (assign_bibs + KYC needs_more_info), 20261222000003 (results, waitlist, teams), 20261222000004 (api keys).
