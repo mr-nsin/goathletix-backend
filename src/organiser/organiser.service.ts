@@ -48,6 +48,7 @@ export class OrganiserService {
     userId: string,
     dto: CreateApplicationDto,
   ): Promise<{ organizer_id: string }> {
+    await this.ensureProfile(userId);
     const result = await this.supabase.client.rpc(
       'create_organizer_application',
       {
@@ -78,6 +79,20 @@ export class OrganiserService {
     }
     const organizerId: string = String(data);
     return { organizer_id: organizerId };
+  }
+
+  /**
+   * organizer_members.user_id references profiles(id). The sign-up trigger normally creates that row; when it is missing
+   * (trigger not installed, or the user pre-dates it) the application would fail with a foreign key error.
+   */
+  private async ensureProfile(userId: string): Promise<void> {
+    const { error } = await this.supabase.client
+      .from('profiles')
+      .upsert({ id: userId }, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) {
+      this.logger.error(`ensureProfile -> ${error.code}: ${error.message}`);
+      throw new InternalServerErrorException('Could not create the organiser');
+    }
   }
 
   /** Organisers this user is an active member of, with what each may do. */

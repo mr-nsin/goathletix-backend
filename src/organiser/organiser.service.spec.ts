@@ -6,8 +6,13 @@ import {
 import { OrganiserService } from './organiser.service';
 import type { SupabaseService } from '../supabase.service';
 
+const upsert = jest.fn().mockResolvedValue({ error: null });
+
 function build(client: Record<string, unknown>) {
-  return new OrganiserService({ client } as unknown as SupabaseService);
+  const withProfiles = { from: () => ({ upsert }), ...client };
+  return new OrganiserService({
+    client: withProfiles,
+  } as unknown as SupabaseService);
 }
 
 const dto = { name: 'Pune Runners', business_type: 'individual' as const };
@@ -28,6 +33,19 @@ describe('OrganiserService.apply', () => {
         p_pan: 'abcde1234f',
         p_city: 'Pune',
       }),
+    );
+  });
+
+  it('creates the profile row the membership points at before applying', async () => {
+    upsert.mockClear();
+    const rpc = jest.fn().mockResolvedValue({ data: 'org-1', error: null });
+    await build({ rpc }).apply('u1', dto);
+    expect(upsert).toHaveBeenCalledWith(
+      { id: 'u1' },
+      { onConflict: 'id', ignoreDuplicates: true },
+    );
+    expect(upsert.mock.invocationCallOrder[0]).toBeLessThan(
+      rpc.mock.invocationCallOrder[0],
     );
   });
 
