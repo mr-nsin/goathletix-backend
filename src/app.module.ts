@@ -28,12 +28,16 @@ import { AuditInterceptor } from './common/audit/audit.interceptor';
 import { HealthModule } from './health/health.module';
 import { GrowthModule } from './organiser/growth/growth.module';
 import { WorkspaceModule } from './organiser/workspace/workspace.module';
+import { CompetitionsModule } from './organiser/competitions/competitions.module';
+import { PlatformModule } from './organiser/platform/platform.module';
 
 @Module({
   imports: [
     HealthModule,
     GrowthModule,
     WorkspaceModule,
+    CompetitionsModule,
+    PlatformModule,
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     SupabaseModule,

@@ -1,5 +1,8 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
   IsIn,
   IsUUID,
   IsInt,
@@ -76,5 +79,21 @@ export class PanRevealRequestDto {
   @IsString()
   @MinLength(5)
   @MaxLength(500)
+  note!: string;
+}
+
+/** "Needs more info": staff list the fields the organiser must fix, and leave a short note. */
+export class RequestMoreInfoDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MinLength(1, { each: true })
+  @MaxLength(80, { each: true })
+  fields!: string[];
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(1000)
   note!: string;
 }

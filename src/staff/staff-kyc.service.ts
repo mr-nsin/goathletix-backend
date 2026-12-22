@@ -16,6 +16,7 @@ import { SupabaseService } from '../supabase.service';
 import type {
   KycQueueQueryDto,
   PanRevealRequestDto,
+  RequestMoreInfoDto,
   RevealPanDto,
 } from './dto/staff.dto';
 
@@ -231,6 +232,73 @@ export class StaffKycService {
 
   reject(organizerId: string, actorId: string, note: string) {
     return this.decide(organizerId, actorId, 'rejected', note);
+  }
+
+  /**
+   * Hand the review back to the organiser with a list of fields to fix and a short note.
+   * Idempotent — only a 'submitted' KYC can enter 'needs_more_info'. Needs migration
+   * 20261222000002 (CHECK constraint widened, kyc_requested_fields column added); the service
+   * writes 'needs_more_info' into kyc_status either way and tolerates the column being absent.
+   */
+  async requestMoreInfo(
+    organizerId: string,
+    actorId: string,
+    dto: RequestMoreInfoDto,
+  ) {
+    const priv = await this.loadPrivate(organizerId);
+    if (priv.kyc_status !== 'submitted') {
+      throw new ConflictException(
+        `KYC is '${priv.kyc_status}', only 'submitted' can be asked for more info`,
+      );
+    }
+    const fields = Array.from(
+      new Set(dto.fields.map((f) => f.trim()).filter(Boolean)),
+    );
+    if (fields.length === 0) {
+      throw new ConflictException('Name at least one field to redo');
+    }
+    const patch: Record<string, unknown> = {
+      kyc_status: 'needs_more_info',
+      kyc_reviewed_by: actorId,
+      kyc_notes: dto.note,
+      kyc_requested_fields: fields,
+    };
+    let { data, error } = await this.supabase.client
+      .from('organizer_private')
+      .update(patch)
+      .eq('organizer_id', organizerId)
+      .eq('kyc_status', 'submitted')
+      .select('organizer_id');
+    if (error && /kyc_requested_fields/.test(error.message ?? '')) {
+      // The column is not deployed yet; keep the status change so review can continue.
+      delete patch.kyc_requested_fields;
+      const retry = await this.supabase.client
+        .from('organizer_private')
+        .update(patch)
+        .eq('organizer_id', organizerId)
+        .eq('kyc_status', 'submitted')
+        .select('organizer_id');
+      data = retry.data;
+      error = retry.error;
+    }
+    if (error) this.fail('decision', error);
+    if (!data || data.length === 0) {
+      throw new ConflictException('KYC was changed by someone else');
+    }
+    await writeAudit(this.supabase, {
+      organizerId,
+      actorUserId: actorId,
+      action: 'kyc.request_more_info',
+      entityType: 'organizer_private',
+      entityId: organizerId,
+      summary: `KYC: more info asked (${fields.length} ${fields.length === 1 ? 'field' : 'fields'})`,
+      changes: { from: 'submitted', to: 'needs_more_info', fields },
+    });
+    return {
+      organizer_id: organizerId,
+      kyc_status: 'needs_more_info' as const,
+      fields,
+    };
   }
 
   /**

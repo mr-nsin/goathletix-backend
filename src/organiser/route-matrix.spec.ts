@@ -58,6 +58,14 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
     kind: 'public',
     why: 'answers valid or not for a published event',
   },
+  'GuestTicketsController.detail': {
+    kind: 'public',
+    why: 'qr_payload token proves possession; rate limited',
+  },
+  'GuestTicketsController.request': {
+    kind: 'public',
+    why: 'qr_payload token proves possession; rate limited; name_correction or cancel only',
+  },
   'PublicWaiversController.list': {
     kind: 'public',
     why: 'waivers an event shows at checkout',
@@ -122,6 +130,10 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
     kind: 'staff',
     why: 'platform staff allowlist',
   },
+  'StaffKycController.requestMoreInfo': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
   'StaffPanRevealController.request': {
     kind: 'staff',
     why: 'platform staff allowlist',
@@ -133,6 +145,28 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
   // HealthController is registered by the health module (GA-071 WP12): public liveness only.
   'HealthController.live': { kind: 'public', why: 'liveness, no data' },
   'HealthController.ready': { kind: 'public', why: 'database ping, no data' },
+
+  // GA-071 WP11: competitions public and user-owned routes.
+  'PublicWaitlistController.join': {
+    kind: 'public',
+    why: 'guest waitlist sign-up for a published event; rate limited',
+  },
+  'PublicResultsController.list': {
+    kind: 'public',
+    why: 'published event finish-line results; rate limited',
+  },
+  'MyTeamMembersController.list': {
+    kind: 'user',
+    why: 'roster of a team ticket where buyer_id = the caller',
+  },
+  'MyTeamMembersController.add': {
+    kind: 'user',
+    why: 'adds to a team ticket where buyer_id = the caller',
+  },
+  'MyTeamMembersController.remove': {
+    kind: 'user',
+    why: 'removes from a team ticket where buyer_id = the caller',
+  },
 };
 
 const SRC_ORGANISER = __dirname;

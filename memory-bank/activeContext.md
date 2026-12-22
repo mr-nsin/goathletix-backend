@@ -273,3 +273,19 @@ this file must stay short enough to read every session. Append historical narrat
 - **Never rendered signed in:** every new screen above. Backend 807 tests, frontend 289. Backend eslint reports pre-existing errors in main.ts, seed.ts, supabase.service.ts (untouched by this work).
 - **Website weight:** `next build` fails offline (Google Fonts blocked). Unused deps proven by grep: three, gsap, date-fns, @tiptap/extension-color, @fontsource-variable/manrope (keep jsdom: vitest needs it). public/ is 13 MB; logo.png 1.4 MB. Not yet changed.
 - **Git over the corporate proxy:** push with `git -c http.proxyAuthMethod=basic push ...` (default auth tries Kerberos and fails randomly with SEC_E_NO_CREDENTIALS).
+
+## 2026-12-22 update
+- **Previous session crashed with 4 agents still running.** Partial work survived on disk (uncommitted):
+  - Backend: src/organiser/competitions/ (WP11), src/organiser/platform/ (api-keys, participant-hub), src/organiser/registrations-admin/guest-tickets.service.ts, modified ownership-registry.ts, tenant-isolation.spec.ts, organiser-participants.service.ts (bib change), registrations-admin.{dto,controller,service}, organiser-ops.spec.ts.
+  - Backend SQL (not applied): supabase/pending/20261222000002_bib_and_kyc.sql, 20261222000003_results_waitlist_teams.sql, 20261222000004_platform.sql. Participant-requests agent did not need SQL.
+  - Frontend: LiveApiKeys.tsx, LiveIntegrations.tsx, modified pageStatus.ts and types.ts.
+- **Finishing in progress:** one agent per module to inspect and complete (participant requests + guest page, bib UI + KYC frontend, WP11 frontend screens, platform participant hub + pageStatus).
+- **New backlog opened: GA-072** (shorter sport-aware Create Event form, ticket-confirmation layout styles, platform communications tab per participant, WhatsApp template configurator, event info page redesign, post-purchase feedback modal). Starts after the four in-flight modules land.
+
+## 2026-12-22 — finishing landed
+- **Shipped on top of 2026-12-21:** organiser cancellation Approve/Reject with optional refund + auto-promote of the oldest waitlist entry; organiser direct ticket transfer; guest manage-booking at `/t/<token>` (public page, noindex); bib assignment as one Postgres function with JS fallback; unplaced-bib list in the dialog; lucky draw ticket-type filter; KYC "needs_more_info" status with "Ask for more info" modal; WP11 results (public `/events/:id/results`), waitlist (public join + organiser promote with copyable invite URL), team member roster (participant GET/POST/DELETE); API keys CRUD; Integrations reference page; Participant hub summary.
+- **Registered in app.module.ts:** CompetitionsModule, PlatformModule (on top of HealthModule, GrowthModule, WorkspaceModule).
+- **New pending SQL (not applied):** 20261222000001 (tickets.transferred_at), 20261222000002 (assign_bibs + KYC), 20261222000003 (results, waitlist, teams), 20261222000004 (api keys).
+- **One route placement to review:** KYC "needs more info" mounted on the staff controller `POST /staff/organisers/:orgId/kyc/request-more-info` (not `/organiser/:orgId`), because the sibling KYC approve/reject are staff-only; owner may want to move it.
+- **Still not done, in scope:** rendered walkthrough signed in (none of the new screens seen in a browser); add-ons and payment/email/WhatsApp/storage providers; Overview redesign (locked, needs explicit approval); site-weight cleanup.
+- **GA-072 opened** for the next slice: shorter sport-aware Create Event form, ticket-confirmation layout styles, platform communications tab per participant, WhatsApp template configurator, event info page redesign, post-purchase feedback modal.

@@ -14,6 +14,7 @@ type Call = { table: string; method: string; args: unknown[] };
 /** Each from() takes the next queued result; every builder call is recorded. */
 function supabaseWith(...results: Result[]) {
   const calls: Call[] = [];
+  const rpcResults: Result[] = [];
   const from = (table: string) => {
     const result = results.shift() ?? { data: null, error: null };
     const builder: Record<string, unknown> = {
@@ -41,12 +42,21 @@ function supabaseWith(...results: Result[]) {
     }
     return builder;
   };
-  const supabase = { client: { from } } as unknown as SupabaseService;
+  const rpc = (name: string, args: unknown) => {
+    calls.push({ table: `rpc:${name}`, method: 'rpc', args: [args] });
+    const r = rpcResults.shift() ?? {
+      data: null,
+      error: { code: '42883', message: 'function not found' },
+    };
+    return Promise.resolve(r);
+  };
+  const supabase = { client: { from, rpc } } as unknown as SupabaseService;
   const argsOf = (table: string, method: string) =>
     calls
       .filter((c) => c.table === table && c.method === method)
       .map((c) => c.args);
-  return { supabase, argsOf };
+  const queueRpc = (...rs: Result[]) => rpcResults.push(...rs);
+  return { supabase, argsOf, queueRpc };
 }
 
 const ok = (data: unknown, count?: number): Result => ({
@@ -222,10 +232,50 @@ describe('OrganiserParticipantsService', () => {
       { eventId: 'e1', start: 101 },
     );
 
-    expect(result).toEqual({ assigned: 2 });
+    expect(result).toEqual({ assigned: 2, unplaced: [] });
     expect(argsOf('tickets', 'update')).toEqual([
       [{ bib_number: '102' }],
       [{ bib_number: '103' }],
+    ]);
+  });
+
+  it('uses the assign_bibs RPC and decorates unplaced entries with attendee names', async () => {
+    const { supabase, argsOf, queueRpc } = supabaseWith(
+      ok({ id: 'e1' }),
+      // Second from() call looks up attendee names for the unplaced entries.
+      ok([{ id: 'b', attendee_name: 'Bob' }]),
+    );
+    queueRpc(
+      ok({
+        assigned: [{ ticketId: 'a', bib: '201' }],
+        unplaced: [{ ticketId: 'b', reason: 'Division block is full' }],
+      }),
+    );
+
+    const result = await new OrganiserParticipantsService(supabase).assignBibs(
+      'org-1',
+      { eventId: 'e1', start: 201 },
+    );
+
+    expect(result).toEqual({
+      assigned: 1,
+      unplaced: [
+        {
+          ticketId: 'b',
+          attendeeName: 'Bob',
+          reason: 'Division block is full',
+        },
+      ],
+    });
+    expect(argsOf('rpc:assign_bibs', 'rpc')).toEqual([
+      [
+        {
+          p_event_id: 'e1',
+          p_start_number: 201,
+          p_division_id: null,
+          p_scheme: null,
+        },
+      ],
     ]);
   });
 });
@@ -257,7 +307,7 @@ describe('assign bibs from the number scheme', () => {
       'org-1',
       { eventId: 'e1' },
     );
-    expect(r).toEqual({ assigned: 1, unplaced: 0 });
+    expect(r).toEqual({ assigned: 1, unplaced: [] });
     expect(argsOf('tickets', 'update')).toEqual([[{ bib_number: 'M005' }]]);
   });
 });

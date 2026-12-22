@@ -16,5 +16,9 @@ Hand-run SQL that is NOT in `supabase/migrations/` on purpose: the Supabase GitH
 | 20261219000001_security_hardening.sql | Dual-control PAN reveal requests (kyc_pan_reveal_requests) | Applied (owner 2026-12-21), table verified |
 | 20261221000004_workspace_tasks_bin_branding.sql | Task manager table (organiser_tasks), events.deleted_at, organizers.brand_color | Not applied |
 | 20261221000003_growth_tools.sql | Tracking links, orders.source_code, lucky draw tables | Not applied |
+| 20261222000001_tickets_transferred_at.sql | Optional tickets.transferred_at column for organiser transfer | Not applied (code tolerates missing column) |
+| 20261222000002_bib_and_kyc.sql | assign_bibs() function, kyc_requested_fields column, kyc_status needs_more_info value | Not applied (code falls back without it) |
+| 20261222000003_results_waitlist_teams.sql | events_results, events_waitlist, events_waitlist_invites, team_members | Not applied |
+| 20261222000004_platform.sql | organiser_api_keys (hashed, scoped) | Not applied |
 
 Irreversible scripts live in `../manual/` and are never listed here.

@@ -8,16 +8,21 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
+import { WaitlistService } from '../competitions/waitlist.service';
 import { writeAudit } from '../verification/audit-log';
 import { categoryFull } from './holder-tickets.service';
 import { confirmOrder } from '../../registrations/registration-lifecycle';
+import { isMissingColumn } from '../event-page/event-page.logic';
 import type {
+  CancellationsQueryDto,
   CancelTicketDto,
   ChangeRequestsQueryDto,
+  DecideCancellationDto,
   DecideChangeDto,
   MoveTicketTypeDto,
   RequestCancellationDto,
   RequestChangeDto,
+  TransferTicketDto,
 } from './dto/registrations-admin.dto';
 
 const CHANGE_COLUMNS =
@@ -64,7 +69,10 @@ function conflictFor(message: string): string | null {
 export class RegistrationsAdminService {
   private readonly logger = new Logger(RegistrationsAdminService.name);
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    private readonly waitlist: WaitlistService,
+  ) {}
 
   async cancel(
     organizerId: string,
@@ -100,6 +108,13 @@ export class RegistrationsAdminService {
       summary: 'Entry cancelled',
       changes: { refundInr, markRefunded: dto.markRefunded ?? false },
     });
+    if (ticket.category_id) {
+      await this.waitlist.autoPromoteAfterCancel(
+        organizerId,
+        ticket.event_id,
+        ticket.category_id,
+      );
+    }
     return { cancellationId: data };
   }
 
@@ -420,6 +435,269 @@ export class RegistrationsAdminService {
       toLabel: target.label,
       priceDifferenceInr,
     };
+  }
+
+  /** Cancellation requests participants sent for an event. */
+  async listCancellationRequests(
+    organizerId: string,
+    eventId: string,
+    query: CancellationsQueryDto,
+  ) {
+    await this.ownedEvent(organizerId, eventId);
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 25;
+    let request = this.supabase.client
+      .from('registration_cancellations')
+      .select(
+        'id, event_id, ticket_id, order_id, requested_by, status, reason, refund_amount_inr, refund_status, refund_note, decided_at, created_at',
+        { count: 'exact' },
+      )
+      .eq('event_id', eventId);
+    if (query.status) request = request.eq('status', query.status);
+    const { data, error, count } = await request
+      .order('created_at', { ascending: false })
+      .range((page - 1) * limit, page * limit - 1);
+    if (error) this.fail('cancellation list', error);
+    const total = count ?? 0;
+    return {
+      data: data ?? [],
+      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
+  /**
+   * Approve or reject a participant cancellation request. On approve: calls cancel_registration
+   * (ticket -> cancelled, cancellation row -> completed) and writes a 'registration.cancel_via_request'
+   * audit row. On reject: sets the row to 'rejected' and keeps the ticket open.
+   */
+  async decideCancellation(
+    organizerId: string,
+    eventId: string,
+    requestId: string,
+    actorId: string,
+    dto: DecideCancellationDto,
+  ) {
+    await this.ownedEvent(organizerId, eventId);
+    const found = await this.supabase.client
+      .from('registration_cancellations')
+      .select('id, event_id, ticket_id, status')
+      .eq('id', requestId)
+      .eq('event_id', eventId)
+      .maybeSingle<{
+        id: string;
+        event_id: string;
+        ticket_id: string;
+        status: string;
+      }>();
+    if (found.error) this.fail('cancellation find', found.error);
+    if (!found.data) throw new NotFoundException('Request not found');
+    if (found.data.status !== 'requested' && found.data.status !== 'approved') {
+      throw new ConflictException('This request has already been decided');
+    }
+
+    if (!dto.approve) {
+      const upd = await this.supabase.client
+        .from('registration_cancellations')
+        .update({
+          status: 'rejected',
+          refund_note: dto.note ?? null,
+          decided_by: actorId,
+          decided_at: new Date().toISOString(),
+        })
+        .eq('id', found.data.id)
+        .eq('event_id', eventId);
+      if (upd.error) this.fail('cancellation reject', upd.error);
+      await writeAudit(this.supabase, {
+        organizerId,
+        eventId,
+        actorUserId: actorId,
+        action: 'registration.change_decision',
+        entityType: 'registration_cancellation',
+        entityId: found.data.id,
+        summary: 'Cancellation request rejected',
+        changes: { approve: false },
+      });
+      return { id: found.data.id, status: 'rejected' };
+    }
+
+    const refundInr = dto.refundInr ?? 0;
+    const rpc = await this.supabase.client.rpc('cancel_registration', {
+      p_ticket: found.data.ticket_id,
+      p_by: 'organizer',
+      p_user: actorId,
+      p_reason: null,
+      p_refund_inr: refundInr,
+      p_refund_note: dto.note ?? null,
+      p_mark_refunded: dto.markRefunded ?? false,
+    });
+    if (rpc.error) this.rpcFail('cancel via request', rpc.error);
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId,
+      actorUserId: actorId,
+      action: 'registration.cancel_via_request',
+      entityType: 'ticket',
+      entityId: found.data.ticket_id,
+      summary: 'Participant cancellation approved: entry cancelled',
+      changes: {
+        requestId: found.data.id,
+        refundInr,
+        markRefunded: dto.markRefunded ?? false,
+      },
+    });
+    const typeLookup = await this.supabase.client
+      .from('tickets')
+      .select('category_id')
+      .eq('id', found.data.ticket_id)
+      .maybeSingle<{ category_id: string | null }>();
+    if (typeLookup.data?.category_id) {
+      await this.waitlist.autoPromoteAfterCancel(
+        organizerId,
+        eventId,
+        typeLookup.data.category_id,
+      );
+    }
+    return {
+      id: found.data.id,
+      status: 'completed',
+      cancellationId: rpc.data as string,
+    };
+  }
+
+  /**
+   * Organiser-initiated transfer to another attendee. No money moves. Ticket id and QR payload are
+   * kept; attendee name, email and phone are overwritten and the stored participant row is updated
+   * in step. Refused when transfer is switched off, the event is cancelled/postponed/paused, or the
+   * ticket is not open.
+   */
+  async transferTicket(
+    organizerId: string,
+    eventId: string,
+    ticketId: string,
+    actorId: string,
+    dto: TransferTicketDto,
+  ) {
+    const ticket = await this.transferableTicket(organizerId, ticketId);
+    if (ticket.event_id !== eventId)
+      throw new NotFoundException('Entry not found');
+    if (!OPEN_TICKET.includes(ticket.status)) {
+      throw new ConflictException(
+        'Only an active entry can be transferred to another person',
+      );
+    }
+
+    const evt = await this.supabase.client
+      .from('events')
+      .select('status')
+      .eq('id', eventId)
+      .maybeSingle<{ status: string }>();
+    if (evt.error) this.fail('event status', evt.error);
+    const evStatus = evt.data?.status ?? '';
+    if (
+      evStatus === 'cancelled' ||
+      evStatus === 'postponed' ||
+      evStatus === 'paused'
+    ) {
+      throw new ConflictException(
+        'This event is not active; transfers are not allowed',
+      );
+    }
+
+    const settings = await this.supabase.client
+      .from('event_settings')
+      .select('allow_transfer')
+      .eq('event_id', eventId)
+      .maybeSingle<{ allow_transfer: boolean | null }>();
+    if (settings.error) this.fail('settings', settings.error);
+    if (settings.data?.allow_transfer !== true) {
+      throw new ForbiddenException('Transfers are switched off for this event');
+    }
+
+    const fromName = ticket.attendee_name ?? null;
+    const now = new Date().toISOString();
+    const update = await this.supabase.client
+      .from('tickets')
+      .update({
+        attendee_name: dto.newHolderName,
+        attendee_email: dto.newHolderEmail,
+        attendee_phone: dto.newHolderPhone ?? null,
+        attendee_user_id: null,
+        transferred_at: now,
+      })
+      .eq('id', ticket.id)
+      .eq('event_id', eventId);
+    if (update.error) {
+      // transferred_at may not exist; retry without it so the transfer still goes through.
+      if (isMissingColumn(update.error)) {
+        const retry = await this.supabase.client
+          .from('tickets')
+          .update({
+            attendee_name: dto.newHolderName,
+            attendee_email: dto.newHolderEmail,
+            attendee_phone: dto.newHolderPhone ?? null,
+            attendee_user_id: null,
+          })
+          .eq('id', ticket.id)
+          .eq('event_id', eventId);
+        if (retry.error) this.fail('transfer ticket', retry.error);
+      } else {
+        this.fail('transfer ticket', update.error);
+      }
+    }
+    if (ticket.participant_id) {
+      const partUpd = await this.supabase.client
+        .from('participants')
+        .update({
+          full_name: dto.newHolderName,
+          email: dto.newHolderEmail,
+          phone: dto.newHolderPhone ?? null,
+        })
+        .eq('id', ticket.participant_id);
+      if (partUpd.error)
+        this.logger.warn(`transfer participant -> ${partUpd.error.message}`);
+    }
+
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId,
+      actorUserId: actorId,
+      action: 'registration.transfer',
+      entityType: 'ticket',
+      entityId: ticket.id,
+      summary: `Transferred to ${dto.newHolderName}`,
+      changes: {
+        fromName,
+        toName: dto.newHolderName,
+        toEmail: dto.newHolderEmail,
+        note: dto.note ?? null,
+      },
+    });
+    return {
+      ticketId: ticket.id,
+      newHolderName: dto.newHolderName,
+      newHolderEmail: dto.newHolderEmail,
+    };
+  }
+
+  /** The owned ticket plus the fields the transfer uses. */
+  private async transferableTicket(organizerId: string, ticketId: string) {
+    const { data, error } = await this.supabase.client
+      .from('tickets')
+      .select(
+        'id, event_id, status, attendee_name, participant_id, events!inner(organizer_id)',
+      )
+      .eq('id', ticketId)
+      .eq('events.organizer_id', organizerId)
+      .maybeSingle<{
+        id: string;
+        event_id: string;
+        status: string;
+        attendee_name: string | null;
+        participant_id: string | null;
+      }>();
+    if (error) this.fail('ticket', error);
+    if (!data) throw new NotFoundException('Entry not found');
+    return data;
   }
 
   /** Adds the target ticket type name and price to change requests, so the organiser sees names, not ids. */

@@ -18,15 +18,20 @@ import { OrganiserManagerGuard } from '../organiser.guard';
 import { RequirePermission } from '../permissions';
 import { CouponExtrasService } from './coupon-extras.service';
 import {
+  CancellationsQueryDto,
   CancelTicketDto,
   ChangeRequestsQueryDto,
+  DecideCancellationDto,
   DecideChangeDto,
+  GuestRequestDto,
   MoveTicketTypeDto,
   RedemptionsQueryDto,
   RequestCancellationDto,
   RequestChangeDto,
+  TransferTicketDto,
   ValidateCouponDto,
 } from './dto/registrations-admin.dto';
+import { GuestTicketsService } from './guest-tickets.service';
 import { HolderTicketsService } from './holder-tickets.service';
 import { RegistrationsAdminService } from './registrations-admin.service';
 import { PublicThrottleGuard } from '../../common/throttle/public-throttle.guard';
@@ -118,6 +123,61 @@ export class RegistrationsAdminController {
     return this.registrations.decide(organizerId, requestId, user.id, dto);
   }
 
+  /** Participant cancellation requests for an event. */
+  @RequirePermission('participants.read')
+  @Get('events/:eventId/cancellation-requests')
+  cancellationRequests(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Query() query: CancellationsQueryDto,
+  ) {
+    return this.registrations.listCancellationRequests(
+      organizerId,
+      eventId,
+      query,
+    );
+  }
+
+  /** Approve/reject one cancellation request. Approve cancels the ticket via cancel_registration. */
+  @RequirePermission('participants.write')
+  @Post('events/:eventId/cancellation-requests/:requestId/decision')
+  @HttpCode(200)
+  decideCancellation(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: DecideCancellationDto,
+  ) {
+    return this.registrations.decideCancellation(
+      organizerId,
+      eventId,
+      requestId,
+      user.id,
+      dto,
+    );
+  }
+
+  /** Organiser-initiated transfer of one entry to another attendee. */
+  @RequirePermission('participants.write')
+  @Post('events/:eventId/registrations/:ticketId/transfer')
+  @HttpCode(200)
+  transfer(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: TransferTicketDto,
+  ) {
+    return this.registrations.transferTicket(
+      organizerId,
+      eventId,
+      ticketId,
+      user.id,
+      dto,
+    );
+  }
+
   @RequirePermission('coupons.read')
   @Get('coupons/:couponId/redemptions')
   redemptions(
@@ -183,6 +243,24 @@ export class MyTicketsController {
   @Get()
   list(@CurrentUser() user: AuthUser) {
     return this.tickets.list(user.id);
+  }
+}
+
+/** Public: guest manage-booking via qr_payload token. No auth. Rate limited. */
+@Controller('guest/tickets')
+@UseGuards(PublicThrottleGuard)
+export class GuestTicketsController {
+  constructor(private readonly guest: GuestTicketsService) {}
+
+  @Get(':token')
+  detail(@Param('token') token: string) {
+    return this.guest.detail(token);
+  }
+
+  @Post(':token/requests')
+  @HttpCode(200)
+  request(@Param('token') token: string, @Body() dto: GuestRequestDto) {
+    return this.guest.createRequest(token, dto);
   }
 }
 

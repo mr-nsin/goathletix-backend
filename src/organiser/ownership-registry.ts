@@ -105,6 +105,15 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'RegistrationsAdminController.redemptions': tenant(
     'RegistrationsAdminController.redemptions',
   ),
+  'RegistrationsAdminController.cancellationRequests': tenant(
+    'RegistrationsAdminController.cancellationRequests',
+  ),
+  'RegistrationsAdminController.decideCancellation': tenant(
+    'RegistrationsAdminController.decideCancellation',
+  ),
+  'RegistrationsAdminController.transfer': tenant(
+    'RegistrationsAdminController.transfer',
+  ),
   'ReportsController.sales': tenant('ReportsController.sales'),
   'ReportsController.refundsDue': tenant('ReportsController.refundsDue'),
   'ReportsController.participantsCsv': tenant(
@@ -277,5 +286,48 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   },
   'BrandingController.save': {
     organizerOnly: 'updates the organizers row with the id from the route only',
+  },
+  // Platform (GA-071 WP?): API keys and participant-hub summary.
+  'PlatformController.createApiKey': {
+    organizerOnly:
+      'inserts under the caller organizer_id; no other id in the request',
+  },
+  'PlatformController.listApiKeys': {
+    organizerOnly: 'lists rows filtered by organizer_id',
+  },
+  'PlatformController.revokeApiKey': tenant('PlatformController.revokeApiKey'),
+  'PlatformController.participantHubSummary': {
+    organizerOnly: 'reads events and tickets filtered by organizer_id only',
+  },
+
+  // GA-071 WP11: competitions — results, waitlist, team rosters. Each route proves event ownership
+  // via assertEvent before touching the row.
+  'OrganiserCompetitionsController.listResults': {
+    spec: 'competitions/competitions.tenant.spec.ts',
+    test: 'OrganiserCompetitionsController.listResults',
+  },
+  'OrganiserCompetitionsController.uploadResults': {
+    spec: 'competitions/competitions.tenant.spec.ts',
+    test: 'OrganiserCompetitionsController.uploadResults',
+  },
+  'OrganiserCompetitionsController.deleteResult': {
+    spec: 'competitions/competitions.tenant.spec.ts',
+    test: 'OrganiserCompetitionsController.deleteResult',
+  },
+  'OrganiserCompetitionsController.listWaitlist': {
+    spec: 'competitions/competitions.tenant.spec.ts',
+    test: 'OrganiserCompetitionsController.listWaitlist',
+  },
+  'OrganiserCompetitionsController.promoteWaitlist': {
+    spec: 'competitions/competitions.tenant.spec.ts',
+    test: 'OrganiserCompetitionsController.promoteWaitlist',
+  },
+  'OrganiserCompetitionsController.cancelWaitlist': {
+    spec: 'competitions/competitions.tenant.spec.ts',
+    test: 'OrganiserCompetitionsController.cancelWaitlist',
+  },
+  'OrganiserCompetitionsController.teamRosters': {
+    spec: 'competitions/competitions.tenant.spec.ts',
+    test: 'OrganiserCompetitionsController.teamRosters',
   },
 };

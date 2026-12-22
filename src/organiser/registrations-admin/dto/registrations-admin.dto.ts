@@ -128,6 +128,92 @@ export class MoveTicketTypeDto {
   note?: string;
 }
 
+export class CancellationsQueryDto {
+  @IsOptional()
+  @IsIn(['requested', 'approved', 'rejected', 'completed', 'restored'])
+  status?: 'requested' | 'approved' | 'rejected' | 'completed' | 'restored';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}
+
+export class DecideCancellationDto {
+  @IsBoolean()
+  approve!: boolean;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10000000)
+  refundInr?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  markRefunded?: boolean;
+}
+
+export class TransferTicketDto {
+  @Transform(trim)
+  @IsString()
+  @Length(1, 200)
+  newHolderName!: string;
+
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsString()
+  @Length(3, 254)
+  newHolderEmail!: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(32)
+  newHolderPhone?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export const GUEST_REQUEST_KINDS = ['name_correction', 'cancel'] as const;
+
+export class GuestRequestDto {
+  @IsIn(GUEST_REQUEST_KINDS)
+  kind!: (typeof GUEST_REQUEST_KINDS)[number];
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(200)
+  payload?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}
+
 export class RedemptionsQueryDto {
   @IsOptional()
   @Type(() => Number)

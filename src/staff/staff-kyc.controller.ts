@@ -19,6 +19,7 @@ import {
   KycQueueQueryDto,
   PanRevealRequestDto,
   RejectKycDto,
+  RequestMoreInfoDto,
   RevealPanDto,
 } from './dto/staff.dto';
 import { PlatformStaffGuard } from './platform-staff.guard';
@@ -60,6 +61,17 @@ export class StaffKycController {
     @Body() dto: RejectKycDto,
   ) {
     return this.service.reject(orgId, user.id, dto.note);
+  }
+
+  @Audited()
+  @Post(':orgId/kyc/request-more-info')
+  @HttpCode(200)
+  requestMoreInfo(
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: RequestMoreInfoDto,
+  ) {
+    return this.service.requestMoreInfo(orgId, user.id, dto);
   }
 
   @Audited()

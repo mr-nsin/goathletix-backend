@@ -68,6 +68,14 @@ const FILTER_STATUSES: Record<ParticipantFilter, string[]> = {
   no_bib: ['confirmed', 'checked_in'],
 };
 
+/** Postgres "function not found" code; the RPC isn't deployed yet. */
+const PG_UNDEFINED_FUNCTION = '42883';
+
+export interface AssignBibsResult {
+  assigned: number;
+  unplaced: { ticketId: string; attendeeName: string; reason: string }[];
+}
+
 export const toParticipant = (r: ListRow) => ({
   id: r.id,
   eventId: r.event_id,
@@ -249,11 +257,15 @@ export class OrganiserParticipantsService {
     return { id: ticketId };
   }
 
-  /** Numbers paid entries without a bib, oldest first, from `start`, skipping numbers in use. */
+  /**
+   * Numbers paid entries without a bib, oldest first. Calls the public.assign_bibs RPC (atomic in SQL);
+   * when that function is not deployed yet (Postgres 42883), falls back to the previous JS behaviour so
+   * organisers are not blocked on migration 20261222000002.
+   */
   async assignBibs(
     organizerId: string,
     dto: AssignBibsDto,
-  ): Promise<{ assigned: number; unplaced?: number }> {
+  ): Promise<AssignBibsResult> {
     const event = await this.supabase.client
       .from('events')
       .select('id')
@@ -263,21 +275,59 @@ export class OrganiserParticipantsService {
     if (event.error) this.fail('event', event.error);
     if (!event.data) throw new NotFoundException('Event not found');
 
-    // No start number: the saved number scheme decides (prefix, padding, blocks per division), page by page.
+    let scheme: Awaited<ReturnType<typeof loadScheme>> | undefined;
     if (dto.start === undefined) {
-      const scheme = await loadScheme(this.supabase.client, dto.eventId);
+      // Confirm there's a scheme before we call the RPC: keeps the "turn it on" error for the user.
+      scheme = await loadScheme(this.supabase.client, dto.eventId);
       if (!scheme)
         throw new BadRequestException(
           'Turn on a number scheme for this event, or send a start number',
         );
+    }
+
+    const rpc = await this.supabase.client.rpc('assign_bibs', {
+      p_event_id: dto.eventId,
+      p_start_number: dto.start ?? null,
+      p_division_id: null,
+      p_scheme: null,
+    });
+    if (!rpc.error) {
+      const payload = (rpc.data ?? {}) as {
+        assigned?: { ticketId: string; bib: string }[];
+        unplaced?: { ticketId: string; reason: string }[];
+      };
+      const assigned = payload.assigned ?? [];
+      const unplaced = payload.unplaced ?? [];
+      return {
+        assigned: assigned.length,
+        unplaced: await this.decorateUnplaced(unplaced),
+      };
+    }
+
+    if (rpc.error.code === PG_UNDEFINED_FUNCTION) {
+      this.logRpcMissingOnce();
+      return this.assignBibsFallback(dto, scheme);
+    }
+    this.logger.error(`assign_bibs rpc -> ${rpc.error.message}`);
+    throw new InternalServerErrorException('Could not complete that request');
+  }
+
+  /** JS path kept so organisers aren't blocked before supabase/pending/20261222000002 is applied. */
+  private async assignBibsFallback(
+    dto: AssignBibsDto,
+    scheme?: Awaited<ReturnType<typeof loadScheme>>,
+  ): Promise<AssignBibsResult> {
+    if (dto.start === undefined) {
       try {
-        return await assignSchemeBibs(
+        const result = await assignSchemeBibs(
           this.supabase.client,
           this.logger,
           dto.eventId,
           undefined,
           scheme,
         );
+        // The old helper only returns counts; we cannot name individual unplaced tickets here.
+        return { assigned: result.assigned, unplaced: [] };
       } catch (err) {
         this.logger.error(`assign numbers -> ${String(err)}`);
         throw new InternalServerErrorException(
@@ -299,6 +349,7 @@ export class OrganiserParticipantsService {
       (r) => !r.bib_number && PAID_STATUSES.includes(r.status),
     );
 
+    let assigned = 0;
     let next: number = dto.start;
     for (const row of waiting) {
       while (used.has(String(next))) next += 1;
@@ -307,9 +358,50 @@ export class OrganiserParticipantsService {
         .update({ bib_number: String(next) })
         .eq('id', row.id);
       if (updateError) this.fail('bib', updateError);
+      used.add(String(next));
+      assigned += 1;
       next += 1;
     }
-    return { assigned: waiting.length };
+    return { assigned, unplaced: [] };
+  }
+
+  private async decorateUnplaced(
+    rows: { ticketId: string; reason: string }[],
+  ): Promise<AssignBibsResult['unplaced']> {
+    if (rows.length === 0) return [];
+    const ids = rows.map((r) => r.ticketId);
+    const { data, error } = await this.supabase.client
+      .from('tickets')
+      .select('id, attendee_name')
+      .in('id', ids);
+    if (error) {
+      this.logger.warn(`unplaced names -> ${error.message}`);
+      return rows.map((r) => ({
+        ticketId: r.ticketId,
+        attendeeName: '',
+        reason: r.reason,
+      }));
+    }
+    const names = new Map<string, string>();
+    for (const t of (data ?? []) as {
+      id: string;
+      attendee_name: string | null;
+    }[])
+      names.set(t.id, t.attendee_name ?? '');
+    return rows.map((r) => ({
+      ticketId: r.ticketId,
+      attendeeName: names.get(r.ticketId) ?? '',
+      reason: r.reason,
+    }));
+  }
+
+  private rpcMissingLogged = false;
+  private logRpcMissingOnce() {
+    if (this.rpcMissingLogged) return;
+    this.rpcMissingLogged = true;
+    this.logger.warn(
+      'public.assign_bibs RPC is missing: apply supabase/pending/20261222000002_bib_and_kyc.sql. Falling back to JS assignment.',
+    );
   }
 
   private fail(action: string, error: DbError): never {

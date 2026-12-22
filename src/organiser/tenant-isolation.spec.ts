@@ -14,6 +14,7 @@ import { RegistrationsAdminService } from './registrations-admin/registrations-a
 import { InsightsService } from './growth/insights.service';
 import { LuckyDrawService } from './growth/lucky-draw.service';
 import { TrackingLinksService } from './growth/tracking-links.service';
+import { ApiKeysService } from './platform/api-keys.service';
 import { ReportsService } from './reports/reports.service';
 import { InvitationsService } from './team/invitations.service';
 import { TeamService } from './team/team.service';
@@ -297,6 +298,43 @@ const CASES: Case[] = [
     id: 'RegistrationsAdminController.redemptions',
     kind: 'refuse',
     run: (s) => new CouponExtrasService(s).redemptions(ORG, OBJ, dto({})),
+  },
+  {
+    id: 'RegistrationsAdminController.cancellationRequests',
+    kind: 'refuse',
+    run: (s) =>
+      new RegistrationsAdminService(s).listCancellationRequests(
+        ORG,
+        EVT,
+        dto({}),
+      ),
+  },
+  {
+    id: 'RegistrationsAdminController.decideCancellation',
+    kind: 'refuse',
+    run: (s) =>
+      new RegistrationsAdminService(s).decideCancellation(
+        ORG,
+        EVT,
+        OBJ,
+        USER,
+        dto({ approve: false }),
+      ),
+  },
+  {
+    id: 'RegistrationsAdminController.transfer',
+    kind: 'refuse',
+    run: (s) =>
+      new RegistrationsAdminService(s).transferTicket(
+        ORG,
+        EVT,
+        TICKET,
+        USER,
+        dto({
+          newHolderName: 'Guest',
+          newHolderEmail: 'guest@example.com',
+        }),
+      ),
   },
   // ---- participants admin (add, import, export)
   {
@@ -589,6 +627,12 @@ const CASES: Case[] = [
     id: 'AuditLogController.list',
     kind: 'scoped',
     run: (s) => new AuditLogService(s).list(ORG, dto({ eventId: EVT })),
+  },
+  // ---- platform: api keys (revoke uses a keyId that might belong to another organiser)
+  {
+    id: 'PlatformController.revokeApiKey',
+    kind: 'refuse',
+    run: (s) => new ApiKeysService(s).revoke(ORG, USER, OBJ),
   },
 ];
 
