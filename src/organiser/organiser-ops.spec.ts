@@ -220,6 +220,7 @@ describe('OrganiserParticipantsService', () => {
   it('assigns bibs from the start number and skips numbers already used', async () => {
     const { supabase, argsOf } = supabaseWith(
       ok({ id: 'e1' }),
+      ok(null), // no saved scheme
       ok([
         { id: 'a', bib_number: '101', status: 'confirmed' },
         { id: 'b', bib_number: null, status: 'confirmed' },
@@ -242,7 +243,8 @@ describe('OrganiserParticipantsService', () => {
   it('uses the assign_bibs RPC and decorates unplaced entries with attendee names', async () => {
     const { supabase, argsOf, queueRpc } = supabaseWith(
       ok({ id: 'e1' }),
-      // Second from() call looks up attendee names for the unplaced entries.
+      ok(null), // no saved scheme
+      // Next from() call looks up attendee names for the unplaced entries.
       ok([{ id: 'b', attendee_name: 'Bob' }]),
     );
     queueRpc(
@@ -274,6 +276,42 @@ describe('OrganiserParticipantsService', () => {
           p_start_number: 201,
           p_division_id: null,
           p_scheme: null,
+        },
+      ],
+    ]);
+  });
+});
+
+describe('assign bibs with a custom first number and a saved scheme', () => {
+  it('passes the saved prefix and padding to the RPC with the new first number', async () => {
+    const { supabase, argsOf, queueRpc } = supabaseWith(
+      ok({ id: 'e1' }),
+      ok({
+        enabled: true,
+        prefix: 'M',
+        start_number: 5,
+        pad_digits: 3,
+        ranges: [],
+      }),
+    );
+    queueRpc(ok({ assigned: [{ ticketId: 'a', bib: 'M500' }], unplaced: [] }));
+    const r = await new OrganiserParticipantsService(supabase).assignBibs(
+      'org-1',
+      { eventId: 'e1', start: 500 },
+    );
+    expect(r).toEqual({ assigned: 1, unplaced: [] });
+    expect(argsOf('rpc:assign_bibs', 'rpc')).toEqual([
+      [
+        {
+          p_event_id: 'e1',
+          p_start_number: null,
+          p_division_id: null,
+          p_scheme: {
+            prefix: 'M',
+            pad_digits: 3,
+            start_number: 500,
+            ranges: [],
+          },
         },
       ],
     ]);

@@ -268,6 +268,89 @@ describe('CommunicationsService', () => {
     expect(out.meta).toEqual({ total: 1, page: 1, limit: 50, totalPages: 1 });
   });
 
+  describe('message log', () => {
+    it('lists a persons messages without the address and flags unsubscribed skips', async () => {
+      const { supabase, argsOf } = supabaseWith(
+        ok({ id: EVENT, event_name: 'Run' }),
+        ok(
+          [
+            {
+              id: 'm1',
+              kind: 'announcement',
+              channel: 'email',
+              status: 'skipped',
+              error: 'opted_out',
+              recipient: 'asha@example.com',
+              body: 'x'.repeat(500),
+            },
+          ],
+          1,
+        ),
+      );
+      const out = await new CommunicationsService(supabase).messages(
+        ORG,
+        EVENT,
+        { ticketId: 'tt', status: 'skipped_unsubscribed' },
+      );
+      expect(argsOf('notification_log', 'eq')).toEqual(
+        expect.arrayContaining([
+          ['organizer_id', ORG],
+          ['event_id', EVENT],
+          ['ticket_id', 'tt'],
+          ['error', 'opted_out'],
+        ]),
+      );
+      const row = out.data[0] as Record<string, unknown>;
+      expect(row.display_status).toBe('skipped_unsubscribed');
+      expect((row.body_preview as string).length).toBe(200);
+      expect(row).not.toHaveProperty('recipient');
+      expect(row).not.toHaveProperty('body');
+      expect(out.setup_needed).toBe(false);
+    });
+
+    it('answers setup_needed when the log table is missing', async () => {
+      const { supabase } = supabaseWith(ok({ id: EVENT, event_name: 'Run' }), {
+        data: null,
+        error: { code: '42P01', message: 'missing' },
+      });
+      const out = await new CommunicationsService(supabase).messages(
+        ORG,
+        EVENT,
+        {},
+      );
+      expect(out).toMatchObject({ data: [], setup_needed: true });
+    });
+
+    it('404s for an event of another organiser', async () => {
+      const { supabase } = supabaseWith(ok(null));
+      await expect(
+        new CommunicationsService(supabase).messages(ORG, EVENT, {}),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('summarises counts by status and channel', async () => {
+      const { supabase } = supabaseWith(
+        ok([
+          { status: 'queued', channel: 'email', error: null },
+          { status: 'queued', channel: 'whatsapp', error: null },
+          { status: 'skipped', channel: 'email', error: 'opted_out' },
+          { status: 'skipped', channel: 'email', error: 'no_address' },
+        ]),
+      );
+      const out = await new CommunicationsService(supabase).messagesSummary(
+        ORG,
+        {},
+      );
+      expect(out.total).toBe(4);
+      expect(out.by_status).toEqual({
+        queued: 2,
+        skipped_unsubscribed: 1,
+        skipped: 1,
+      });
+      expect(out.by_channel).toEqual({ email: 3, whatsapp: 1 });
+    });
+  });
+
   describe('unsubscribe', () => {
     const saved = process.env.UNSUBSCRIBE_SECRET;
     afterEach(() => {

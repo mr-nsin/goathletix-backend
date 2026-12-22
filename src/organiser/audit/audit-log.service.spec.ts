@@ -63,6 +63,13 @@ describe('AuditLogService', () => {
     expect(calls).toContainEqual(['like', ['action', 'coupon%']]);
   });
 
+  it('filters one record history by entityId', async () => {
+    const { service, calls } = build({ data: [], error: null, count: 0 });
+    await service.list(ORG, { entityId: 'ticket-1' });
+    expect(calls).toContainEqual(['eq', ['organizer_id', ORG]]);
+    expect(calls).toContainEqual(['eq', ['entity_id', 'ticket-1']]);
+  });
+
   it('rejects an inverted date range and surfaces db errors as 500', async () => {
     const { service } = build({ data: null, error: { message: 'x' } });
     await expect(

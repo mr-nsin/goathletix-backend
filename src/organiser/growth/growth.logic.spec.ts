@@ -2,6 +2,7 @@ import {
   commissionDue,
   computeInsights,
   dedupeCandidates,
+  excludeWinners,
   generateCode,
   normaliseCode,
   pickWinners,
@@ -95,6 +96,32 @@ describe('dedupeCandidates', () => {
       { ...base, ticket_id: 't3', participant_id: null },
     ]);
     expect(out.map((c) => c.ticket_id)).toEqual(['t1', 't3']);
+  });
+});
+
+describe('excludeWinners', () => {
+  const base = { name: 'x', ticket_number: null, bib_number: null };
+  const pool = [
+    { ...base, ticket_id: 't1', participant_id: 'p1', email: 'Asha@X.com' },
+    { ...base, ticket_id: 't2', participant_id: 'p2', email: 'ben@x.com' },
+    { ...base, ticket_id: 't3', participant_id: 'p3', email: null },
+    { ...base, ticket_id: 't4', participant_id: null, email: null },
+  ];
+  it('matches by email regardless of case, even for another participant record', () => {
+    const out = excludeWinners(pool, [
+      { ticket_id: 'old', participant_id: 'pX', email: ' asha@x.com ' },
+    ]);
+    expect(out.map((c) => c.ticket_id)).toEqual(['t2', 't3', 't4']);
+  });
+  it('falls back to participant id and then ticket id', () => {
+    const out = excludeWinners(pool, [
+      { ticket_id: 'o1', participant_id: 'p3', email: null },
+      { ticket_id: 't4', participant_id: null, email: null },
+    ]);
+    expect(out.map((c) => c.ticket_id)).toEqual(['t1', 't2']);
+  });
+  it('keeps everyone when there are no earlier winners', () => {
+    expect(excludeWinners(pool, [])).toHaveLength(4);
   });
 });
 

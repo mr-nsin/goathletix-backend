@@ -12,8 +12,11 @@ import {
   BROADCAST_CHANNELS,
   BroadcastDto,
   BroadcastsQueryDto,
+  MessagesQueryDto,
+  MessagesSummaryQueryDto,
   NotificationLogQueryDto,
 } from './dto/communications.dto';
+import { isMissing } from '../growth/growth.shared';
 import {
   createUnsubscribeToken,
   normaliseRecipient,
@@ -26,6 +29,9 @@ const BROADCAST_COLUMNS =
   'id, event_id, channel, audience, segment, subject, body, status, scheduled_at, sent_at, recipient_count, skipped_count, cancelled_at, error, created_at, updated_at';
 const LOG_COLUMNS =
   'id, event_id, broadcast_id, ticket_id, channel, kind, recipient, subject, status, error, provider, attempts, sent_at, delivered_at, created_at';
+const MESSAGE_COLUMNS =
+  'id, event_id, broadcast_id, ticket_id, participant_id, channel, kind, subject, body, status, error, sent_at, created_at';
+const SUMMARY_ROWS = 10000;
 const MAX_SCHEDULE_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 const CLOCK_SKEW_MS = 60 * 1000;
 
@@ -321,6 +327,118 @@ export class CommunicationsService {
         : { ...row, recipient: maskRecipient(row.recipient) },
     );
     return this.envelope(out, count ?? 0, page, limit);
+  }
+
+  /**
+   * What the platform has recorded for each person at one event, newest first. Reads notification_log (one row per
+   * message per recipient). The recipient address is not returned and the body is cut to a 200-character preview.
+   * Nothing is sent by this platform yet: `queued` means recorded and waiting for a provider that is not connected.
+   */
+  async messages(
+    organizerId: string,
+    eventId: string,
+    query: MessagesQueryDto,
+  ) {
+    await this.requireEvent(organizerId, eventId);
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 50;
+    let q = this.supabase.client
+      .from('notification_log')
+      .select(MESSAGE_COLUMNS, { count: 'exact' })
+      .eq('organizer_id', organizerId)
+      .eq('event_id', eventId);
+    if (query.ticketId) q = q.eq('ticket_id', query.ticketId);
+    if (query.channel) q = q.eq('channel', query.channel);
+    if (query.status === 'skipped_unsubscribed') {
+      q = q.eq('status', 'skipped').eq('error', 'opted_out');
+    } else if (query.status) {
+      q = q.eq('status', query.status);
+    }
+    const { data, error, count } = await q
+      .order('created_at', { ascending: false })
+      .range((page - 1) * limit, page * limit - 1);
+    if (error) {
+      if (isMissing(error)) {
+        return {
+          ...this.envelope([], 0, page, limit),
+          setup_needed: true,
+        };
+      }
+      this.fail('messages', error);
+    }
+    const rows = (data ?? []) as unknown as {
+      body: string | null;
+      recipient?: string;
+      status: string;
+      error: string | null;
+      [key: string]: unknown;
+    }[];
+    const out = rows.map(({ body, error: reason, ...rest }) => {
+      const row = { ...rest };
+      delete row.recipient; // the address is personal data: the select never asks for it, and it is dropped here too
+      return {
+        ...row,
+        template_key: row.kind,
+        body_preview: (body ?? '').slice(0, 200),
+        status: row.status,
+        display_status:
+          row.status === 'skipped' && reason === 'opted_out'
+            ? 'skipped_unsubscribed'
+            : row.status,
+        skip_reason: row.status === 'skipped' ? reason : null,
+      };
+    });
+    return {
+      ...this.envelope(out, count ?? 0, page, limit),
+      setup_needed: false,
+    };
+  }
+
+  /** Counts by status and by channel, for one event or the whole organiser. Capped at the newest 10,000 rows. */
+  async messagesSummary(organizerId: string, query: MessagesSummaryQueryDto) {
+    if (query.eventId) await this.requireEvent(organizerId, query.eventId);
+    let q = this.supabase.client
+      .from('notification_log')
+      .select('status, channel, error')
+      .eq('organizer_id', organizerId);
+    if (query.eventId) q = q.eq('event_id', query.eventId);
+    const { data, error } = await q
+      .order('created_at', { ascending: false })
+      .range(0, SUMMARY_ROWS - 1);
+    if (error) {
+      if (isMissing(error)) {
+        return {
+          total: 0,
+          by_status: {},
+          by_channel: {},
+          truncated: false,
+          setup_needed: true,
+        };
+      }
+      this.fail('messages summary', error);
+    }
+    const rows = (data ?? []) as unknown as {
+      status: string;
+      channel: string;
+      error: string | null;
+    }[];
+    const byStatus: Record<string, number> = {};
+    const byChannel: Record<string, number> = {};
+    for (const r of rows) {
+      const key =
+        r.status === 'skipped' && r.error === 'opted_out'
+          ? 'skipped_unsubscribed'
+          : r.status;
+      byStatus[key] = (byStatus[key] ?? 0) + 1;
+      byChannel[r.channel] = (byChannel[r.channel] ?? 0) + 1;
+    }
+    return {
+      total: rows.length,
+      by_status: byStatus,
+      by_channel: byChannel,
+      truncated: rows.length >= SUMMARY_ROWS,
+      setup_needed: false,
+    };
   }
 
   /** Read-only check for the GET of an unsubscribe link: says whether it is valid and for which channel. Changes nothing. */

@@ -19,6 +19,11 @@ import {
   TicketDesignDto,
 } from './dto/event-config.dto';
 import { sanitiseTabBody } from './sanitise';
+import { normaliseConfirmationTemplate } from './confirmation-template';
+import {
+  summariseFeedback,
+  type FeedbackRow,
+} from '../../registrations/booking-feedback.logic';
 
 type Row = Record<string, unknown>;
 type Res<T> = { data: T; error: DbError | null };
@@ -48,6 +53,7 @@ const SETTINGS_DEFAULTS: Row = {
   notify_email: true,
   notify_sms: false,
   notify_whatsapp: false,
+  confirmation_template: 'classic',
 };
 
 const SETTINGS_MAP: Record<string, string> = {
@@ -68,10 +74,11 @@ const SETTINGS_MAP: Record<string, string> = {
   notifyWhatsapp: 'notify_whatsapp',
   editLockedAt: 'edit_locked_at',
   eventDayStations: 'event_day_stations',
+  confirmationTemplate: 'confirmation_template',
 };
 
 /** Columns that exist only once supabase/pending/*_event_form_fields.sql is applied. */
-const PENDING_SETTINGS = ['event_day_stations'];
+const PENDING_SETTINGS = ['event_day_stations', 'confirmation_template'];
 const PENDING_FORM = ['show_if'];
 
 const without = (row: Row, keys: string[]): Row => {
@@ -132,7 +139,14 @@ export class EventConfigService {
   async getSettings(organizerId: string, eventId: string): Promise<Row> {
     await this.assertEvent(organizerId, eventId);
     const row = await this.one('event_settings', eventId);
-    return row ?? { event_id: eventId, ...SETTINGS_DEFAULTS };
+    return row
+      ? {
+          ...row,
+          confirmation_template: normaliseConfirmationTemplate(
+            row.confirmation_template,
+          ),
+        }
+      : { event_id: eventId, ...SETTINGS_DEFAULTS };
   }
 
   async putSettings(
@@ -166,7 +180,37 @@ export class EventConfigService {
       PENDING_SETTINGS,
     );
     await this.audit(organizerId, eventId, userId, 'settings.update', saved);
-    return saved;
+    // A write that had to drop the pending column did not store the look: say so by answering with the classic one.
+    return {
+      ...saved,
+      confirmation_template: normaliseConfirmationTemplate(
+        saved.confirmation_template,
+      ),
+    };
+  }
+
+  // ---- booking feedback (organiser read) -------------------------------
+
+  /** Ratings and short comments left after booking. No email, name or ticket id is returned. A missing table reads as no feedback. */
+  async getFeedback(organizerId: string, eventId: string) {
+    await this.assertEvent(organizerId, eventId);
+    const { data, error } = (await this.supabase.client
+      .from('booking_feedbacks')
+      .select('rating, comment, created_at')
+      .eq('event_id', eventId)
+      .order('created_at', { ascending: false })
+      .limit(5000)) as Res<FeedbackRow[] | null>;
+    if (error) {
+      const missing =
+        error.code === '42P01' ||
+        error.code === 'PGRST205' ||
+        /relation .* does not exist|could not find the table/i.test(
+          error.message,
+        );
+      if (missing) return { ...summariseFeedback([]), available: false };
+      this.fail('get booking_feedbacks', error);
+    }
+    return { ...summariseFeedback(data ?? []), available: true };
   }
 
   // ---- fees -----------------------------------------------------------

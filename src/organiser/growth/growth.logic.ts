@@ -153,6 +153,8 @@ export interface InsightInput {
   from?: string;
   to?: string;
   views?: number;
+  /** Answer to the "State" question per ticket id (registration_answers). Absent when the question was never asked. */
+  stateByTicket?: Record<string, string>;
 }
 
 const normEmail = (v: string | null | undefined) => {
@@ -207,7 +209,9 @@ export function computeInsights(input: InsightInput) {
   const seenOrders = new Set<string>();
   const people = new Set<string>();
   const returning = new Set<string>();
+  const states = new Map<string, number>();
   let withCity = 0;
+  let withState = 0;
   let collected = 0;
 
   for (const t of inScope) {
@@ -219,6 +223,11 @@ export function computeInsights(input: InsightInput) {
     if (city) {
       cities.set(city, (cities.get(city) ?? 0) + 1);
       withCity++;
+    }
+    const state = normCity(input.stateByTicket?.[t.id]);
+    if (state) {
+      states.set(state, (states.get(state) ?? 0) + 1);
+      withState++;
     }
     const email = normEmail(t.participants?.email);
     if (email) {
@@ -256,6 +265,10 @@ export function computeInsights(input: InsightInput) {
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 10)
     .map(([city, count]) => ({ city, count, share: share(count) }));
+  const topStates = [...states.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 15)
+    .map(([state, count]) => ({ state, count, share: share(count) }));
   const views = input.views && input.views > 0 ? input.views : null;
 
   return {
@@ -280,6 +293,12 @@ export function computeInsights(input: InsightInput) {
       top: topCities,
       with_city: withCity,
       without_city: total - withCity,
+    },
+    states: {
+      top: topStates,
+      with_state: withState,
+      without_state: total - withState,
+      distinct: states.size,
     },
     sources: [...sources.entries()]
       .sort((a, b) => b[1].registrations - a[1].registrations)
@@ -313,6 +332,42 @@ export interface DrawCandidate {
   name: string;
   ticket_number: string | null;
   bib_number: string | null;
+  /** Used only to recognise earlier winners; never stored on a draw. */
+  email?: string | null;
+}
+
+export interface PastWinner {
+  ticket_id: string;
+  participant_id: string | null;
+  email: string | null;
+}
+
+const lowerEmail = (e: string | null | undefined) =>
+  e?.trim().toLowerCase() || '';
+
+/**
+ * Removes people who already won an earlier draw. A person is the same when the email matches (case-insensitive); when either side has
+ * no email, the participant id decides, and a ticket id is the last resort.
+ */
+export function excludeWinners(
+  pool: readonly DrawCandidate[],
+  winners: readonly PastWinner[],
+): DrawCandidate[] {
+  const emails = new Set<string>();
+  const people = new Set<string>();
+  const tickets = new Set<string>();
+  for (const w of winners) {
+    const e = lowerEmail(w.email);
+    if (e) emails.add(e);
+    if (w.participant_id) people.add(w.participant_id);
+    tickets.add(w.ticket_id);
+  }
+  return pool.filter((c) => {
+    const e = lowerEmail(c.email);
+    if (e && emails.has(e)) return false;
+    if (c.participant_id && people.has(c.participant_id)) return false;
+    return !tickets.has(c.ticket_id);
+  });
 }
 
 /** One entry per person: when a participant holds several tickets, the first one stands for them. */

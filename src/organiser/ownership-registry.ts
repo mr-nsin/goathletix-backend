@@ -33,6 +33,26 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'CommunicationsController.get': tenant('CommunicationsController.get'),
   'CommunicationsController.cancel': tenant('CommunicationsController.cancel'),
   'CommunicationsController.log': tenant('CommunicationsController.log'),
+  'CommunicationsController.messages': tenant(
+    'CommunicationsController.messages',
+  ),
+  'CommunicationsController.messagesSummary': tenant(
+    'CommunicationsController.messagesSummary',
+  ),
+  'WhatsappTemplatesController.list': {
+    organizerOnly:
+      'lists this organiser templates; the path has no id but :organizerId',
+  },
+  'WhatsappTemplatesController.create': {
+    organizerOnly:
+      'creates a template owned by :organizerId; the body carries no ids',
+  },
+  'WhatsappTemplatesController.update': tenant(
+    'WhatsappTemplatesController.update',
+  ),
+  'WhatsappTemplatesController.remove': tenant(
+    'WhatsappTemplatesController.remove',
+  ),
   'EventDayController.marks': tenant('EventDayController.marks'),
   'EventDayController.mark': tenant('EventDayController.mark'),
   'EventDayController.people': tenant('EventDayController.people'),
@@ -145,6 +165,10 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
     test: 'returns 404 for every method when the event is not the organiser',
   },
   'EventConfigController.putSettings': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.getFeedback': {
     spec: 'event-config/event-config.service.spec.ts',
     test: 'returns 404 for every method when the event is not the organiser',
   },

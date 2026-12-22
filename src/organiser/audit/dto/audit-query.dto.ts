@@ -12,6 +12,8 @@ import {
 export class AuditLogQueryDto {
   @IsOptional() @IsUUID() eventId?: string;
   @IsOptional() @IsUUID() actorId?: string;
+  /** One record's history, e.g. a ticket id. Matches organizer_audit_log.entity_id. */
+  @IsOptional() @IsUUID() entityId?: string;
   /** `coupon` or `coupon.cr`: matched as a prefix. */
   @IsOptional()
   @Matches(/^[a-z_]{1,40}(\.[a-z_]{0,40})?$/)

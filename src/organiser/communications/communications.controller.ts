@@ -18,6 +18,8 @@ import { CommunicationsService } from './communications.service';
 import {
   BroadcastDto,
   BroadcastsQueryDto,
+  MessagesQueryDto,
+  MessagesSummaryQueryDto,
   NotificationLogQueryDto,
 } from './dto/communications.dto';
 import { PublicThrottleGuard } from '../../common/throttle/public-throttle.guard';
@@ -86,6 +88,25 @@ export class CommunicationsController {
     @Query() query: NotificationLogQueryDto,
   ) {
     return this.comms.log(organizerId, user.id, query);
+  }
+
+  @RequirePermission('participants.read')
+  @Get('events/:eventId/messages')
+  messages(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Query() query: MessagesQueryDto,
+  ) {
+    return this.comms.messages(organizerId, eventId, query);
+  }
+
+  @RequirePermission('participants.read')
+  @Get('messages/summary')
+  messagesSummary(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Query() query: MessagesSummaryQueryDto,
+  ) {
+    return this.comms.messagesSummary(organizerId, query);
   }
 }
 

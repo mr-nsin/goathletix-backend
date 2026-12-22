@@ -47,6 +47,7 @@ export class AuditLogService {
       .select(AUDIT_COLUMNS, { count: 'exact' })
       .eq('organizer_id', organizerId);
     if (query.eventId) q = q.eq('event_id', query.eventId);
+    if (query.entityId) q = q.eq('entity_id', query.entityId);
     if (query.actorId) q = q.eq('actor_user_id', query.actorId);
     if (query.action) q = q.like('action', `${query.action}%`);
     if (query.from) q = q.gte('created_at', query.from);

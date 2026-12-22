@@ -2,6 +2,7 @@ import { HttpException } from '@nestjs/common';
 import type { SupabaseService } from '../supabase.service';
 import { AuditLogService } from './audit/audit-log.service';
 import { CertificatesService } from './certificates/certificates.service';
+import { WhatsappTemplatesService } from './communications/whatsapp-templates.service';
 import { CommunicationsService } from './communications/communications.service';
 import { EventDayService } from './event-day/event-day.service';
 import { OrganiserCouponsService } from './organiser-coupons.service';
@@ -11,6 +12,7 @@ import { OrganiserParticipantsService } from './organiser-participants.service';
 import { ParticipantsAdminService } from './participants-admin/participants-admin.service';
 import { CouponExtrasService } from './registrations-admin/coupon-extras.service';
 import { RegistrationsAdminService } from './registrations-admin/registrations-admin.service';
+import { ClickTrackingService } from './growth/click-tracking.service';
 import { InsightsService } from './growth/insights.service';
 import { LuckyDrawService } from './growth/lucky-draw.service';
 import { TrackingLinksService } from './growth/tracking-links.service';
@@ -431,6 +433,38 @@ const CASES: Case[] = [
     run: (s) =>
       new CommunicationsService(s).log(ORG, USER, dto({ eventId: EVT })),
   },
+  {
+    id: 'CommunicationsController.messages',
+    kind: 'refuse',
+    run: (s) =>
+      new CommunicationsService(s).messages(
+        ORG,
+        EVT,
+        dto({ ticketId: TICKET }),
+      ),
+  },
+  {
+    id: 'CommunicationsController.messagesSummary',
+    kind: 'refuse',
+    run: (s) =>
+      new CommunicationsService(s).messagesSummary(ORG, dto({ eventId: EVT })),
+  },
+  {
+    id: 'WhatsappTemplatesController.update',
+    kind: 'refuse',
+    run: (s) =>
+      new WhatsappTemplatesService(s).update(
+        ORG,
+        USER,
+        OBJ,
+        dto({ body: 'Hi {{participant_name}}' }),
+      ),
+  },
+  {
+    id: 'WhatsappTemplatesController.remove',
+    kind: 'refuse',
+    run: (s) => new WhatsappTemplatesService(s).remove(ORG, USER, OBJ),
+  },
   // ---- waivers
   {
     id: 'WaiversController.update',
@@ -542,7 +576,7 @@ const CASES: Case[] = [
   {
     id: 'GrowthController.insightsReport',
     kind: 'refuse',
-    run: (s) => new InsightsService(s).insights(ORG, dto({ eventId: EVT })),
+    run: (s) => new InsightsService(s, new ClickTrackingService(s)).insights(ORG, dto({ eventId: EVT })),
   },
   {
     id: 'GrowthController.listLinks',

@@ -4,6 +4,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
+import { ClickTrackingService } from './click-tracking.service';
 import { isDayString } from '../reports/reports.logic';
 import type { InsightsQueryDto } from './growth.dto';
 import {
@@ -31,7 +32,10 @@ const MAX_EVENTS = 500;
 export class InsightsService {
   private readonly logger = new Logger(InsightsService.name);
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    private readonly clickTracking: ClickTrackingService,
+  ) {}
 
   async insights(organizerId: string, query: InsightsQueryDto) {
     if (query.from && !isDayString(query.from))
@@ -48,7 +52,12 @@ export class InsightsService {
     const allIds = events.map((e) => e.id);
     const scopeIds = query.eventId ? [query.eventId] : allIds;
     if (allIds.length === 0 || scopeIds.length === 0)
-      return { ...this.empty(), events_in_scope: 0, truncated: false };
+      return {
+        ...this.empty(),
+        events_in_scope: 0,
+        truncated: false,
+        clicks: await this.clickTracking.read([], query.from, query.to),
+      };
 
     const tickets: InsightTicket[] = [];
     const orders: InsightOrder[] = [];
@@ -82,6 +91,12 @@ export class InsightsService {
     }
 
     const links = await this.links(organizerId);
+    const stateByTicket = await this.states(scopeIds);
+    const clicks = await this.clickTracking.read(
+      scopeIds,
+      query.from,
+      query.to,
+    );
     const scope = events.filter((e) => scopeIds.includes(e.id));
     const views = scope.reduce((n, e) => n + (e.view_count ?? 0), 0);
     const report = computeInsights({
@@ -93,9 +108,12 @@ export class InsightsService {
       from: query.from,
       to: query.to,
       views,
+      stateByTicket,
     });
     return {
       ...report,
+      clicks,
+      states_asked: Object.keys(stateByTicket).length > 0,
       events_in_scope: scopeIds.length,
       source_tracking_ready: sourceReady,
       truncated,
@@ -189,6 +207,33 @@ export class InsightsService {
       );
       return { ...r, sourceReady: false };
     }
+  }
+
+  /** The "State" answers people gave at checkout. Empty when the form never asked, or the table is unreachable. */
+  private async states(scopeIds: string[]): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    try {
+      for (let i = 0; i < scopeIds.length; i += ID_CHUNK) {
+        const ids = scopeIds.slice(i, i + ID_CHUNK);
+        const r = await pageAll<{
+          ticket_id: string;
+          value_text: string | null;
+        }>(this.logger, 'load state answers', (from, to) =>
+          this.supabase.client
+            .from('registration_answers')
+            .select('ticket_id, value_text')
+            .in('event_id', ids)
+            .eq('field_key', 'state')
+            .order('id', { ascending: true })
+            .range(from, to),
+        );
+        for (const a of r.rows)
+          if (a.value_text?.trim()) out[a.ticket_id] = a.value_text;
+      }
+    } catch (e) {
+      if (!isNotSet(e)) throw e;
+    }
+    return out;
   }
 
   private async links(organizerId: string): Promise<InsightLink[]> {

@@ -17,6 +17,8 @@ import type { Request } from 'express';
 import { PublicThrottleGuard } from '../common/throttle/public-throttle.guard';
 import { CreateRegistrationDto } from './dto/create-registration.dto';
 import { RegistrationsService } from './registrations.service';
+import { BookingFeedbackService } from './booking-feedback.service';
+import { BookingFeedbackDto } from './dto/booking-feedback.dto';
 
 /** Bookings per minute per client address (the throttle key follows TRUST_PROXY, see PublicThrottleGuard). */
 export const BOOKINGS_PER_MINUTE = 10;
@@ -32,6 +34,23 @@ export class RegistrationsController {
   @Throttle({ default: { limit: BOOKINGS_PER_MINUTE, ttl: 60_000 } })
   create(@Body() dto: CreateRegistrationDto, @Req() req: Request) {
     return this.registrations.create(dto, { ip: req.ip });
+  }
+}
+
+/** Feedback per minute per client address: a person rates once, so a low limit costs nobody anything. */
+export const FEEDBACK_PER_MINUTE = 20;
+
+@Controller('registrations')
+export class BookingFeedbackController {
+  constructor(private readonly feedback: BookingFeedbackService) {}
+
+  /** One 1-5 rating and an optional short comment for a ticket made in the last 7 days. Never blocks a booking: failures answer `{ saved: false }`. */
+  @Post('feedback')
+  @HttpCode(200)
+  @UseGuards(PublicThrottleGuard)
+  @Throttle({ default: { limit: FEEDBACK_PER_MINUTE, ttl: 60_000 } })
+  submit(@Body() dto: BookingFeedbackDto) {
+    return this.feedback.submit(dto);
   }
 }
 

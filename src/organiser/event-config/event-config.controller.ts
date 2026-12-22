@@ -196,4 +196,14 @@ export class EventConfigController {
   ) {
     return this.config.putForm(o, e, user.id, dto);
   }
+
+  /** Ratings and short comments participants left after booking. Read only; no personal details. */
+  @RequirePermission('events.read')
+  @Get('feedback')
+  getFeedback(
+    @Param('organizerId', ParseUUIDPipe) o: string,
+    @Param('eventId', ParseUUIDPipe) e: string,
+  ) {
+    return this.config.getFeedback(o, e);
+  }
 }

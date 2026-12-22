@@ -76,6 +76,8 @@ export class RunDrawDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(100) count!: number;
   @IsOptional() @IsUUID() ticketTypeId?: string;
   @IsOptional() @IsBoolean() checkedInOnly?: boolean;
+  /** Leave out anyone who won a draw for this event earlier (redrawn winners do not count). Default false. */
+  @IsOptional() @IsBoolean() excludePreviousWinners?: boolean;
 }
 
 export class RedrawDto {

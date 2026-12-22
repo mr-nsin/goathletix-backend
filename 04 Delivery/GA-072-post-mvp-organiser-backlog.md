@@ -1,6 +1,6 @@
 ---
 type: task
-status: planned
+status: in-progress
 owner: organiser-dashboard
 tags: [ga-072, organiser, event-form, communications, feedback]
 created: 2026-12-22
@@ -32,8 +32,8 @@ scheduled after that lands.
 2. **Ticket-confirmation layout styles**
    - A gallery of 3–4 confirmation-screen templates (vertical card, split, 
      pass-style, badge). One is the current default.
-   - Chosen per event in Designs → Ticket. The participant's confirm screen
-     renders the selected template.
+   - Chosen per event in event Settings → Booking confirmation (NOT Designs → Ticket,
+     which is a locked screen). The participant's confirm screen renders the selected template.
    - Storage: `event_settings.confirmation_template` text with a CHECK of the
      allowed values.
 
@@ -49,7 +49,7 @@ scheduled after that lands.
      template/campaign.
 
 4. **WhatsApp template configurator with a phone preview**
-   - Screen: Designs → WhatsApp.
+   - Screen: Communicate → WhatsApp templates (NOT under Designs, which is locked).
    - Editor on the left (header text, body with {{placeholders}}, footer, two
      quick-reply buttons), a phone mock on the right rendering the result as
      a native WhatsApp message.
@@ -75,6 +75,20 @@ scheduled after that lands.
    - Shown once per ticket; `localStorage['ga.fb.<ticketId>']` suppresses on
      the browser side while the server upsert is the source of truth.
 
+## Status 2026-12-22 — items 2 and 6 built (not committed)
+
+- **Item 2 (confirmation styles):** four looks (Classic = the current screen, unchanged; Ticket pass; Compact; Celebration) in
+  `goathletix-frontend/src/components/checkout/confirmation/`. Chosen in event Settings, section "Booking confirmation"
+  (`ConfirmationPicker.tsx`, live and demo settings). Stored in `event_settings.confirmation_template`; exposed on
+  `GET /events/:id/details` as `confirmation_template` and on the organiser settings GET/PUT as `confirmationTemplate`.
+  The backend answers classic when the column is missing.
+- **Item 6 (feedback):** inline card on the confirmation screen (not a modal, so nothing is covered or blocked), one per ticket,
+  `POST /registrations/feedback` (public, throttled, 7-day window, answers `{saved:false}` if the table is missing),
+  organiser read `GET organiser/:organizerId/events/:eventId/feedback` (events.read) shown as a "Booking feedback" card on the
+  live event Overview tab.
+- **SQL:** `supabase/pending/20261223000001_confirmation_and_feedback.sql`, NOT APPLIED.
+- Rendered check: see activeContext.md 2026-12-22 block.
+
 ## Acceptance (per item)
 
 Each item gets its own GA-072-<slug> child note with the field list, API
@@ -86,8 +100,7 @@ every child is closed.
 - Payment provider.
 - Email and WhatsApp BSP integration.
 - File storage for logo upload.
-- Overview or Certificates or Designs (locked screens; only Designs → Ticket
-  and Designs → WhatsApp gain new sub-tabs).
+- Overview, Certificates and Designs are locked screens: nothing in this task touches them.
 
 ## Dependencies
 

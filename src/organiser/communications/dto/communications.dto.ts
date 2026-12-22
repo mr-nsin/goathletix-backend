@@ -86,3 +86,21 @@ export class NotificationLogQueryDto {
   @Optional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @Optional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
+
+export const MESSAGE_STATUS_FILTERS = [
+  ...LOG_STATUSES,
+  'skipped_unsubscribed',
+] as const;
+
+/** What each participant was sent (reads notification_log; the recipient address is never returned). */
+export class MessagesQueryDto {
+  @Optional() @IsUUID() ticketId?: string;
+  @Optional() @IsIn(BROADCAST_CHANNELS) channel?: string;
+  @Optional() @IsIn(MESSAGE_STATUS_FILTERS) status?: string;
+  @Optional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @Optional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
+}
+
+export class MessagesSummaryQueryDto {
+  @Optional() @IsUUID() eventId?: string;
+}

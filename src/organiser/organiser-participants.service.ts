@@ -302,21 +302,30 @@ export class OrganiserParticipantsService {
     if (event.error) this.fail('event', event.error);
     if (!event.data) throw new NotFoundException('Event not found');
 
-    let scheme: Awaited<ReturnType<typeof loadScheme>> | undefined;
-    if (dto.start === undefined) {
-      // Confirm there's a scheme before we call the RPC: keeps the "turn it on" error for the user.
-      scheme = await loadScheme(this.supabase.client, dto.eventId);
-      if (!scheme)
-        throw new BadRequestException(
-          'Turn on a number scheme for this event, or send a start number',
-        );
-    }
+    // The saved scheme, if one is on. Without a start number it is required (keeps the "turn it on" error for the user); with one,
+    // the scheme still supplies prefix, padding and reserved blocks and only the first number is replaced.
+    let scheme = await loadScheme(this.supabase.client, dto.eventId);
+    if (dto.start === undefined && !scheme)
+      throw new BadRequestException(
+        'Turn on a number scheme for this event, or send a start number',
+      );
+    if (scheme && dto.start !== undefined)
+      scheme = { ...scheme, start_number: dto.start };
 
     const rpc = await this.supabase.client.rpc('assign_bibs', {
       p_event_id: dto.eventId,
-      p_start_number: dto.start ?? null,
+      p_start_number: dto.start !== undefined && !scheme ? dto.start : null,
       p_division_id: null,
-      p_scheme: null,
+      // The SQL function ignores the saved scheme whenever a start number is sent, so a custom start is passed inside the scheme.
+      p_scheme:
+        scheme && dto.start !== undefined
+          ? {
+              prefix: scheme.prefix,
+              pad_digits: scheme.pad_digits,
+              start_number: scheme.start_number,
+              ranges: scheme.ranges,
+            }
+          : null,
     });
     if (!rpc.error) {
       const payload = (rpc.data ?? {}) as {
@@ -344,7 +353,7 @@ export class OrganiserParticipantsService {
     dto: AssignBibsDto,
     scheme?: Awaited<ReturnType<typeof loadScheme>>,
   ): Promise<AssignBibsResult> {
-    if (dto.start === undefined) {
+    if (scheme) {
       try {
         const result = await assignSchemeBibs(
           this.supabase.client,
@@ -377,7 +386,7 @@ export class OrganiserParticipantsService {
     );
 
     let assigned = 0;
-    let next: number = dto.start;
+    let next: number = dto.start ?? 1;
     for (const row of waiting) {
       while (used.has(String(next))) next += 1;
       const { error: updateError } = await this.supabase.client

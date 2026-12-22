@@ -90,6 +90,7 @@ describe('EventConfigService ownership', () => {
     const attempts = [
       svc.getSettings(ORG, EVT),
       svc.putSettings(ORG, EVT, USER, dtoOf(SettingsDto, {})),
+      svc.getFeedback(ORG, EVT),
       svc.getFees(ORG, EVT),
       svc.putFees(ORG, EVT, USER, dtoOf(FeesDto, { items: [] })),
       svc.getTabs(ORG, EVT),
@@ -728,5 +729,107 @@ describe('form', () => {
         dtoOf(FormDto, { fields: [field({ categoryId: DIV })] }),
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('booking confirmation look', () => {
+  it('validates the template and defaults to classic', async () => {
+    expect(await errorsOf(SettingsDto, { confirmationTemplate: 'pass' })).toBe(
+      0,
+    );
+    expect(
+      await errorsOf(SettingsDto, { confirmationTemplate: 'neon' }),
+    ).toBeGreaterThan(0);
+    const { svc } = build((t) =>
+      t === 'events'
+        ? { data: { id: EVT }, error: null }
+        : { data: null, error: null },
+    );
+    expect((await svc.getSettings(ORG, EVT)).confirmation_template).toBe(
+      'classic',
+    );
+  });
+
+  it('saves the template as confirmation_template', async () => {
+    const { svc, calls } = build();
+    const saved = await svc.putSettings(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(SettingsDto, { confirmationTemplate: 'compact' }),
+    );
+    const write = calls
+      .filter((c) => c.table === 'event_settings')
+      .flatMap((c) => c.ops.filter(([op]) => op === 'upsert'))[0][1][0];
+    expect(write).toMatchObject({ confirmation_template: 'compact' });
+    expect(saved.confirmation_template).toBe('compact');
+  });
+
+  it('falls back to classic when the column is not there yet', async () => {
+    let writes = 0;
+    const { svc, calls } = build((t, ops) => {
+      if (t === 'event_settings' && ops.some(([op]) => op === 'upsert')) {
+        writes += 1;
+        if (writes === 1) return { data: null, error: missingColumn };
+        return { data: { event_id: EVT, show_remaining: true }, error: null };
+      }
+      return owned(t, ops);
+    });
+    const saved = await svc.putSettings(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(SettingsDto, {
+        showRemaining: true,
+        confirmationTemplate: 'pass',
+      }),
+    );
+    expect(saved.confirmation_template).toBe('classic');
+    const w = calls
+      .filter((c) => c.table === 'event_settings')
+      .flatMap((c) => c.ops.filter(([op]) => op === 'upsert'));
+    expect(w).toHaveLength(2);
+    expect(w[1][1][0]).toEqual({ event_id: EVT, show_remaining: true });
+  });
+});
+
+describe('booking feedback summary (organiser)', () => {
+  it('summarises ratings without personal details', async () => {
+    const rows = [
+      { rating: 5, comment: 'Smooth', created_at: '2026-12-01T10:00:00Z' },
+      { rating: 3, comment: null, created_at: '2026-12-01T09:00:00Z' },
+    ];
+    const { svc } = build((t) =>
+      t === 'events'
+        ? { data: { id: EVT }, error: null }
+        : { data: rows, error: null },
+    );
+    const out = await svc.getFeedback(ORG, EVT);
+    expect(out).toMatchObject({
+      count: 2,
+      average: 4,
+      distribution: [0, 0, 1, 0, 1],
+      available: true,
+    });
+    expect(out.recent).toEqual([rows[0]]);
+    expect(JSON.stringify(out)).not.toMatch(/email|ticket_id|user_id/);
+  });
+
+  it('reads as empty, not an error, when the table is not set up', async () => {
+    const { svc } = build((t) =>
+      t === 'events'
+        ? { data: { id: EVT }, error: null }
+        : {
+            data: null,
+            error: { code: '42P01', message: 'relation x does not exist' },
+          },
+    );
+    expect(await svc.getFeedback(ORG, EVT)).toEqual({
+      count: 0,
+      average: null,
+      distribution: [0, 0, 0, 0, 0],
+      recent: [],
+      available: false,
+    });
   });
 });

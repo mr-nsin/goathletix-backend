@@ -293,6 +293,65 @@ describe('LuckyDrawService', () => {
     ]);
   });
 
+  it('leaves out earlier winners (by email) when asked and reports the smaller pool', async () => {
+    const withEmail = (
+      id: string,
+      pid: string,
+      name: string,
+      email: string,
+    ) => ({
+      ...ticket(id, pid, name),
+      participants: { full_name: name, email },
+    });
+    const people = [
+      withEmail('1', 'p1', 'Asha', 'asha@x.com'),
+      withEmail('2', 'p2', 'Ben', 'ben@x.com'),
+      withEmail('3', 'p3', 'Chitra', 'chitra@x.com'),
+    ];
+    const { supabase, calls } = fake((c) => {
+      if (c.table === 'events') return { data: OWN_EVENT };
+      if (c.table === 'tickets') return { data: people };
+      if (c.table === 'participants')
+        return { data: [{ id: 'old', email: 'ASHA@x.com' }] };
+      if (c.table === 'organiser_draws') return { data: draw };
+      if (c.table === 'organiser_draw_winners' && has(c, 'insert'))
+        return { data: c.ops.find(([n]) => n === 'insert')?.[1][0] ?? [] };
+      if (c.table === 'organiser_draw_winners')
+        return {
+          data: [
+            {
+              id: WIN,
+              draw_id: DRAW,
+              ticket_id: 'zz',
+              participant_id: 'old',
+              status: 'won',
+            },
+          ],
+        };
+      return {};
+    });
+    const out = await new LuckyDrawService(supabase).run(ORG, USER, {
+      eventId: EVT,
+      count: 2,
+      excludePreviousWinners: true,
+    });
+    expect(out.winners.map((w) => w.participant_id).sort()).toEqual([
+      'p2',
+      'p3',
+    ]);
+    const saved = calls.find(
+      (c) => c.table === 'organiser_draws' && has(c, 'insert'),
+    );
+    expect(saved?.ops.find(([n]) => n === 'insert')?.[1][0]).toMatchObject({
+      pool_size: 2,
+    });
+    const lookup = calls.find(
+      (c) => c.table === 'organiser_draw_winners' && !has(c, 'insert'),
+    );
+    expect(eqArg(lookup as Call, 'status')).toBe('won');
+    expect(eqArg(lookup as Call, 'event_id')).toBe(EVT);
+  });
+
   it('refuses to draw more winners than people', async () => {
     const { supabase } = fake((c) => {
       if (c.table === 'events') return { data: OWN_EVENT };
@@ -338,7 +397,10 @@ describe('LuckyDrawService', () => {
       },
     ];
     const { supabase, calls } = fake((c) => {
-      if (c.table === 'organiser_draws') return { data: draw };
+      if (c.table === 'organiser_draws')
+        return has(c, 'maybeSingle')
+          ? { data: draw }
+          : { data: [{ id: DRAW, exclude_previous_winners: false }] };
       if (c.table === 'organiser_draw_winners') {
         if (has(c, 'insert'))
           return { data: { id: 'new', status: 'won', name: 'Ben' } };
@@ -371,6 +433,80 @@ describe('LuckyDrawService', () => {
       participant_id: 'p2',
       replaces_winner_id: WIN,
     });
+  });
+
+  it('a redraw of a draw that skipped earlier winners skips them too', async () => {
+    const won = (id: string, participant: string) => ({
+      id,
+      draw_id: id === WIN ? DRAW : 'other-draw',
+      ticket_id: participant,
+      participant_id: participant,
+      position: 1,
+      status: 'won',
+      name: participant,
+      ticket_number: null,
+      bib_number: null,
+      replaces_winner_id: null,
+      redraw_reason: null,
+      created_at: '2026-12-01T00:00:00Z',
+    });
+    const { supabase, calls } = fake((c) => {
+      if (c.table === 'organiser_draws')
+        return has(c, 'maybeSingle')
+          ? { data: draw }
+          : { data: [{ id: DRAW, exclude_previous_winners: true }] };
+      if (c.table === 'organiser_draw_winners') {
+        if (has(c, 'insert'))
+          return { data: { id: 'new', status: 'won', name: 'Cy' } };
+        if (has(c, 'update')) return { data: [{ id: WIN }] };
+        if (has(c, 'maybeSingle')) return { data: won(WIN, 'p1') };
+        // this draw's winners vs every earlier winner of the event
+        return has(c, 'in')
+          ? { data: [won(WIN, 'p1')] }
+          : { data: [won(WIN, 'p1'), won('w-old', 'p2')] };
+      }
+      if (c.table === 'participants') return { data: [] };
+      if (c.table === 'tickets')
+        return {
+          data: [
+            ticket('1', 'p1', 'Asha'),
+            ticket('2', 'p2', 'Ben'),
+            ticket('3', 'p3', 'Cy'),
+          ],
+        };
+      return {};
+    });
+    await new LuckyDrawService(supabase).redraw(ORG, USER, DRAW, WIN, {});
+    const insert = calls.find(
+      (c) => c.table === 'organiser_draw_winners' && has(c, 'insert'),
+    );
+    expect(insert?.ops.find(([n]) => n === 'insert')?.[1][0]).toMatchObject({
+      participant_id: 'p3',
+    });
+  });
+
+  it('saves the skip-earlier-winners choice on the draw', async () => {
+    const { supabase, calls } = fake((c) => {
+      if (c.table === 'events') return { data: OWN_EVENT };
+      if (c.table === 'organiser_draws') return { data: draw };
+      if (c.table === 'organiser_draw_winners')
+        return has(c, 'insert') ? { data: [] } : { data: [] };
+      if (c.table === 'participants') return { data: [] };
+      if (c.table === 'tickets') return { data: [ticket('1', 'p1', 'Asha')] };
+      return {};
+    });
+    const out = await new LuckyDrawService(supabase).run(ORG, USER, {
+      eventId: EVT,
+      count: 1,
+      excludePreviousWinners: true,
+    });
+    const saved = calls.find(
+      (c) => c.table === 'organiser_draws' && has(c, 'insert'),
+    );
+    expect(saved?.ops.find(([n]) => n === 'insert')?.[1][0]).toMatchObject({
+      exclude_previous_winners: true,
+    });
+    expect(out.exclude_previous_winners).toBe(true);
   });
 
   it('refuses to redraw a winner that was already replaced', async () => {

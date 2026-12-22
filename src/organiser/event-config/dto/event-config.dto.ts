@@ -18,6 +18,10 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import {
+  CONFIRMATION_TEMPLATES,
+  type ConfirmationTemplate,
+} from '../confirmation-template';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const STATION_KEY = /^[a-z][a-z_]{1,23}$/;
@@ -74,6 +78,11 @@ export class SettingsDto {
   @IsOptional() @IsBoolean() notifyEmail?: boolean;
   @IsOptional() @IsBoolean() notifySms?: boolean;
   @IsOptional() @IsBoolean() notifyWhatsapp?: boolean;
+
+  /** Look of the booking confirmation screen. Needs supabase/pending/20261223000001_confirmation_and_feedback.sql. */
+  @IsOptional()
+  @IsIn(CONFIRMATION_TEMPLATES)
+  confirmationTemplate?: ConfirmationTemplate;
 
   /** Event-day stations this event runs (check-in, kit, medal, refreshments, ...). Needs supabase/pending/*_event_form_fields.sql. */
   @IsOptional()

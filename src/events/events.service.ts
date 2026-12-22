@@ -7,6 +7,7 @@ import {
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../supabase.service';
 import { isMissingColumn } from '../organiser/event-page/event-page.logic';
+import { normaliseConfirmationTemplate } from '../organiser/event-config/confirmation-template';
 import { cleanColour } from '../organiser/workspace/workspace.logic';
 import { sanitiseTabBody } from '../organiser/event-config/sanitise';
 import { surveyQuestions } from '../registrations/registration-config';
@@ -1007,6 +1008,7 @@ export class EventsService {
       customTabRows,
       divisionRows,
       surveyRows,
+      settingsRows,
     ] = await Promise.all([
       Promise.resolve(
         client
@@ -1145,6 +1147,15 @@ export class EventsService {
             .select('is_enabled, questions')
             .eq('event_id', id)
             .eq('phase', 'pre'),
+      ),
+      // The look of the booking confirmation. A missing column or table reads as the classic look (safeChildRows swallows it).
+      this.safeChildRows<{ confirmation_template: unknown }>(
+        'findDetails:event_settings',
+        () =>
+          client
+            .from('event_settings')
+            .select('confirmation_template')
+            .eq('event_id', id),
       ),
     ]);
 
@@ -1291,6 +1302,9 @@ export class EventsService {
         custom_tabs: shapeCustomTabs(customTabRows),
         divisions: shapeDivisions(divisionRows),
         survey: shapeSurvey(surveyRows),
+        confirmation_template: normaliseConfirmationTemplate(
+          settingsRows[0]?.confirmation_template,
+        ),
       },
     };
   }

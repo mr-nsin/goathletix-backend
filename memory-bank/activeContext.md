@@ -7,6 +7,9 @@ context. Detail belongs in the linked notes, not here.
 ## Update 2026-12-16
 Branch `codex/ga-071-organiser-feature-parity`: organiser API modules for GA-071 are in `src/organiser/` (see `progress.md`). Migrations 0030-0042 are not confirmed applied; the sections below predate this work.
 
+## Update 2026-12-23 (message log and WhatsApp templates)
+Per-participant message log reuses `notification_log` (broadcast send already writes queued/skipped rows; nothing is delivered, no provider). New reads: `GET organiser/:id/events/:eventId/messages` and `.../messages/summary` (participants.read, recipient never returned). `GET audit-log?entityId=` added. WhatsApp template drafts: `organiser/:id/whatsapp-templates` CRUD (communications.read/send), allowed placeholders only, status draft/ready (no Meta claim). Pending SQL `supabase/pending/20261223000002_message_log_whatsapp_templates.sql` NOT APPLIED; code answers `setup_needed` until it runs. UI: Communicate tabs Compose | Sent | WhatsApp templates; Participants detail tabs Details | Messages | Activity.
+
 ## Read order and authority
 
 When two sources disagree, the higher one wins and the lower one gets corrected.
@@ -306,3 +309,20 @@ this file must stay short enough to read every session. Append historical narrat
 - Owner applied 20261221000003/04 and 20261222000001..04. Verified read-only over the PostgREST schema description: tickets.transferred_at, organizer_private.kyc_requested_fields, function assign_bibs, events_results, events_waitlist, events_waitlist_invites, team_members, organiser_api_keys, organiser_tracking_links, organiser_draws, organiser_tasks, orders.source_code, events.deleted_at, organizers.brand_color all present. The widened kyc_status CHECK cannot be seen over REST (owner ran their own verify).
 - **No pending SQL remains.** The new screens no longer show "not set up yet".
 - "Powered by GoAthletix" now shows once on the dashboard (the footer); removed from the old Participants screen and the shortcuts dialog. Certificate and ticket-design credit lines are user toggles on locked screens and stay.
+
+## 2026-12-22 — GA-072 items 2 and 6 built (uncommitted)
+- **Confirmation looks and post-booking feedback.** Look per event is `event_settings.confirmation_template` (classic default), picked in event Settings > Booking confirmation. Feedback is `booking_feedbacks` (one row per ticket), public `POST /registrations/feedback`, organiser read `GET organiser/:organizerId/events/:eventId/feedback`, card on the live event Overview tab.
+- **Not applied:** `supabase/pending/20261223000001_confirmation_and_feedback.sql`. Until it runs: details and settings answer classic, feedback answers `{saved:false}`, the organiser card says it is not set up. Nothing breaks.
+- **Locked screens untouched.** The confirmation chooser is NOT in Designs > Ticket (correction to the original GA-072 text, now fixed there).
+- **Open:** the feedback prompt is an inline card below the confirmation, not a modal. The account ticket page (`/account/tickets`) does not use the confirmation looks. Demo-mode feedback does not exist (needs a real ticket id).
+
+## 2026-12-22 — event page and landing pages
+- Public event page: one hero image only (the wide banner shows only when there is no cover/poster), section nav sits directly under the key facts. Owner asked for custom domains and landing-page templates like Dukaan and Zoho Backstage: planned as GA-074 (templates, customisation, organiser microsite, custom domains; domain hosting decision open). "Landing page" is a new nav entry, NOT inside the locked Designs screen.
+- Known sample-data oddity: the Tata Mumbai Marathon sample says "Registration has closed" while the announcement bar says entries close in 5 days; the announcement bar shows a raw "needs registration_closes_at" tag.
+
+## 2026-12-22 — organiser round 3 finished (uncommitted until push below)
+- **Built:** short sport-aware Create Event form + guided 5-step flow + public-card preview; booking confirmation styles (event Settings, NOT locked Designs) + skippable feedback prompt + organiser feedback card; per-participant message log views (reads `notification_log`), Sent view, WhatsApp template configurator with phone preview (Communicate); event page redesign (key facts, sticky register panel, desktop side-rail "On this page" nav, one hero image, full header width); bib retry keeps saved scheme; lucky-draw redraw honours "skip earlier winners"; demo workspace shows the new Participants; Insights click counts + state split; click tracker wired into EventPage and organiser card.
+- **Pending SQL (owner applies, in order):** 20261223000001 confirmation_and_feedback, 000002 message_log_whatsapp_templates, 000003 draw_exclude_previous_winners, 000004 event_click_counts. Until applied, every new feature degrades gracefully (classic style, "not set up", clicks stay 0).
+- **Planned:** GA-073 admin console (KYC folded in, no /staff pages), GA-074 landing page templates + custom domains (hosting decision open).
+- Checks at commit: backend tsc clean, jest 58 suites / 884 tests; frontend tsc clean, eslint 0 errors, vitest 37 files / 340 tests.
+- Not checked: signed-in live rendering of any new screen; calendar click has no control on the event page yet.

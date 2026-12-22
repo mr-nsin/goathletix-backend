@@ -74,6 +74,10 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
     kind: 'public',
     why: 'guest registration, rate limited',
   },
+  'BookingFeedbackController.submit': {
+    kind: 'public',
+    why: 'rating for a ticket id the caller holds; the ticket must be under 7 days old; rate limited; writes one row per ticket',
+  },
   'OrganiserController.me': {
     kind: 'user',
     why: 'memberships of the caller only',
@@ -143,6 +147,10 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
     why: 'platform staff allowlist',
   },
   // HealthController is registered by the health module (GA-071 WP12): public liveness only.
+  'PublicClickController.track': {
+    kind: 'public',
+    why: 'daily click counter for an event page; fixed kind list, no cookie, IP or user id stored; rate limited; always 204',
+  },
   'HealthController.live': { kind: 'public', why: 'liveness, no data' },
   'HealthController.ready': { kind: 'public', why: 'database ping, no data' },
 
