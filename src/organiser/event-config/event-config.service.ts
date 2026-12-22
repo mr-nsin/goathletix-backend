@@ -4,6 +4,7 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
 import { markAudited } from '../../common/audit/audit-context';
@@ -12,6 +13,7 @@ import {
   DivisionsDto,
   FeesDto,
   FormDto,
+  LandingDto,
   NumberSchemeDto,
   SettingsDto,
   SurveyDto,
@@ -19,7 +21,21 @@ import {
   TicketDesignDto,
 } from './dto/event-config.dto';
 import { sanitiseTabBody } from './sanitise';
-import { normaliseConfirmationTemplate } from './confirmation-template';
+import {
+  MAX_LANDING_BYTES,
+  defaultLanding,
+  normaliseLanding,
+  validateLanding,
+  type LandingConfig,
+  publishedLandingOrNull,
+} from './landing';
+import { writeAudit } from '../verification/audit-log';
+import { sumExperiment, type ExperimentResults } from './landing-experiment';
+import {
+  CONFIRMATION_TEMPLATES,
+  loadConfirmationStyles,
+  normaliseConfirmationTemplate,
+} from './confirmation-template';
 import {
   summariseFeedback,
   type FeedbackRow,
@@ -30,6 +46,14 @@ type Res<T> = { data: T; error: DbError | null };
 interface DbError {
   code?: string;
   message: string;
+}
+
+export interface LandingAnswer {
+  landing: LandingConfig;
+  stored: boolean;
+  available: boolean;
+  /** Event reads only: the published organiser default this event falls back to. */
+  inherited?: LandingConfig | null;
 }
 
 const BAD_INPUT_CODES = new Set(['23514', '23505', '23502', '22P02', '23503']);
@@ -166,6 +190,19 @@ export class EventConfigService {
         }
       }
     }
+    if (dto.confirmationTemplate !== undefined) {
+      // The database list when confirmation_styles exists, the built-in list otherwise.
+      const { styles } = await loadConfirmationStyles(this.supabase.client);
+      const known = styles.map((s) => s.key);
+      if (
+        !known.includes(dto.confirmationTemplate) ||
+        !(CONFIRMATION_TEMPLATES as readonly string[]).includes(
+          dto.confirmationTemplate,
+        )
+      ) {
+        throw new BadRequestException('Unknown confirmation style');
+      }
+    }
     const row: Row = { event_id: eventId, ...mapColumns(dto, SETTINGS_MAP) };
     if (rules) {
       row.cancellation_rules = rules.map((r) => ({
@@ -189,17 +226,197 @@ export class EventConfigService {
     };
   }
 
+  // ---- landing page (GA-074) ------------------------------------------------
+
+  /**
+   * The saved landing config, or the Classic draft when nothing is saved. `available` is false while the
+   * column is missing (pending SQL 20261224000003 not applied): the editor then says so instead of pretending to save.
+   */
+  async getLanding(
+    organizerId: string,
+    eventId: string,
+  ): Promise<LandingAnswer> {
+    await this.assertEvent(organizerId, eventId);
+    const inherited = await this.publishedDefaults(organizerId);
+    const { data, error } = (await this.supabase.client
+      .from('event_settings')
+      .select('landing')
+      .eq('event_id', eventId)
+      .maybeSingle()) as Res<{ landing: unknown } | null>;
+    if (error) {
+      if (isMissingColumn(error) || this.isMissingTable(error)) {
+        return {
+          landing: defaultLanding(),
+          stored: false,
+          available: false,
+          inherited,
+        };
+      }
+      this.fail('get landing', error);
+    }
+    const raw = data?.landing;
+    if (raw === null || raw === undefined) {
+      return {
+        landing: defaultLanding(),
+        stored: false,
+        available: true,
+        inherited,
+      };
+    }
+    return {
+      landing: normaliseLanding(raw),
+      stored: true,
+      available: true,
+      inherited,
+    };
+  }
+
+  /** The organiser's published default, or null. A missing column or a failed read is simply "no default". */
+  private async publishedDefaults(
+    organizerId: string,
+  ): Promise<LandingConfig | null> {
+    const { data, error } = (await this.supabase.client
+      .from('organizers')
+      .select('landing_defaults')
+      .eq('id', organizerId)
+      .maybeSingle()) as Res<{ landing_defaults?: unknown } | null>;
+    if (error) return null;
+    return publishedLandingOrNull(data?.landing_defaults);
+  }
+
+  /** The default style every event without its own published page inherits. */
+  async getLandingDefaults(organizerId: string): Promise<LandingAnswer> {
+    const { data, error } = (await this.supabase.client
+      .from('organizers')
+      .select('landing_defaults')
+      .eq('id', organizerId)
+      .maybeSingle()) as Res<{ landing_defaults?: unknown } | null>;
+    if (error) {
+      if (isMissingColumn(error)) {
+        return { landing: defaultLanding(), stored: false, available: false };
+      }
+      this.fail('get landing defaults', error);
+    }
+    const raw = data?.landing_defaults;
+    if (raw === null || raw === undefined) {
+      return { landing: defaultLanding(), stored: false, available: true };
+    }
+    return { landing: normaliseLanding(raw), stored: true, available: true };
+  }
+
+  async putLandingDefaults(
+    organizerId: string,
+    userId: string,
+    dto: LandingDto,
+  ): Promise<LandingAnswer> {
+    // A/B tests belong to one event, so a default never carries one.
+    const config = this.checkedLanding({ ...dto, experiment: undefined });
+    const { data, error } = (await this.supabase.client
+      .from('organizers')
+      .update({ landing_defaults: config })
+      .eq('id', organizerId)
+      .select('id')
+      .maybeSingle()) as Res<Row | null>;
+    if (error) {
+      if (isMissingColumn(error)) {
+        throw new ServiceUnavailableException(
+          'Landing pages need a database update first. Nothing was saved.',
+        );
+      }
+      this.fail('put landing defaults', error);
+    }
+    if (!data) throw new NotFoundException('Organiser not found');
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId: null,
+      actorUserId: userId,
+      action: 'landing.defaults',
+      entityType: 'landing',
+      entityId: organizerId,
+      summary: 'landing.defaults',
+      changes: { keys: [config.template, config.status] },
+    });
+    return { landing: config, stored: true, available: true };
+  }
+
+  /** A/B test totals for one event. `ready` is false until the counting table exists. */
+  async getLandingResults(
+    organizerId: string,
+    eventId: string,
+  ): Promise<ExperimentResults> {
+    await this.assertEvent(organizerId, eventId);
+    const { data, error } = (await this.supabase.client
+      .from('landing_experiment_counts')
+      .select('variant, views, register_clicks')
+      .eq('event_id', eventId)
+      .order('day', { ascending: false })
+      .range(0, 999)) as Res<unknown>;
+    if (error) {
+      if (isMissingColumn(error) || this.isMissingTable(error)) {
+        return { ready: false, ...sumExperiment([]) };
+      }
+      this.fail('get landing results', error);
+    }
+    return { ready: true, ...sumExperiment(data) };
+  }
+
+  private checkedLanding(input: Row): LandingConfig {
+    const { config, errors } = validateLanding(input);
+    if (errors.length) throw new BadRequestException(errors.join('; '));
+    if (Buffer.byteLength(JSON.stringify(config), 'utf8') > MAX_LANDING_BYTES) {
+      throw new BadRequestException('Landing page settings are too large');
+    }
+    return config;
+  }
+
+  /** Validates (never trusts the client), stores the normalised config and audits it. */
+  async putLanding(
+    organizerId: string,
+    eventId: string,
+    userId: string,
+    dto: LandingDto,
+  ): Promise<{ landing: LandingConfig; stored: boolean; available: boolean }> {
+    await this.assertEvent(organizerId, eventId);
+    const config = this.checkedLanding({ ...dto });
+    const { error } = (await this.supabase.client
+      .from('event_settings')
+      .upsert(
+        { event_id: eventId, landing: config },
+        { onConflict: 'event_id' },
+      )
+      .select('landing')
+      .single()) as Res<Row>;
+    if (error) {
+      if (isMissingColumn(error)) {
+        throw new ServiceUnavailableException(
+          'Landing pages need a database update first. Nothing was saved.',
+        );
+      }
+      this.fail('put landing', error);
+    }
+    await this.audit(organizerId, eventId, userId, 'landing.update', {
+      keys: [config.template, config.status],
+    });
+    return { landing: config, stored: true, available: true };
+  }
+
   // ---- booking feedback (organiser read) -------------------------------
 
   /** Ratings and short comments left after booking. No email, name or ticket id is returned. A missing table reads as no feedback. */
   async getFeedback(organizerId: string, eventId: string) {
     await this.assertEvent(organizerId, eventId);
-    const { data, error } = (await this.supabase.client
-      .from('booking_feedbacks')
-      .select('rating, comment, created_at')
-      .eq('event_id', eventId)
-      .order('created_at', { ascending: false })
-      .limit(5000)) as Res<FeedbackRow[] | null>;
+    const read = (cols: string) =>
+      this.supabase.client
+        .from('booking_feedbacks')
+        .select(cols)
+        .eq('event_id', eventId)
+        .order('created_at', { ascending: false })
+        .limit(5000) as unknown as Promise<Res<FeedbackRow[] | null>>;
+    let { data, error } = await read('rating, comment, tags, created_at');
+    // Without the 1-to-10 SQL file there is no tags column: read what exists.
+    if (error && /tags/i.test(error.message)) {
+      ({ data, error } = await read('rating, comment, created_at'));
+    }
     if (error) {
       const missing =
         error.code === '42P01' ||
@@ -759,6 +976,14 @@ export class EventConfigService {
     if (error) {
       this.logger.warn(`audit ${action} failed: ${error.message}`);
     }
+  }
+
+  private isMissingTable(error: DbError): boolean {
+    return (
+      error.code === '42P01' ||
+      error.code === 'PGRST205' ||
+      /relation .* does not exist|could not find the table/i.test(error.message)
+    );
   }
 
   private fail(op: string, error: DbError): never {

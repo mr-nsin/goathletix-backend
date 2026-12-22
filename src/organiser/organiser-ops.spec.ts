@@ -127,6 +127,72 @@ describe('summarise', () => {
   });
 });
 
+describe('summarise pending value', () => {
+  it('adds up unpaid entries separately from collected revenue', () => {
+    const result = summarise(
+      [
+        ticket(),
+        ticket({ status: 'reserved', price_inr: 700, discount_inr: 200 }),
+        ticket({ status: 'cancelled', price_inr: 900 }),
+      ],
+      30,
+      NOW,
+    );
+    expect(result.totals.pendingInr).toBe(500);
+    expect(result.totals.revenueInr).toBe(1000);
+  });
+});
+
+describe('OrganiserParticipantsService overview cache', () => {
+  const idle = () => ok([]);
+
+  it('answers a repeat call for the same organiser, event and range from memory', async () => {
+    const { supabase, argsOf } = supabaseWith(idle(), idle());
+    const service = new OrganiserParticipantsService(supabase);
+    await service.overview('org-1', { days: 30 });
+    await service.overview('org-1', { days: 30 });
+    expect(argsOf('tickets', 'select')).toHaveLength(1);
+  });
+
+  it('never shares an entry between organisers or ranges', async () => {
+    const { supabase, argsOf } = supabaseWith(
+      idle(),
+      idle(),
+      idle(),
+      idle(),
+      idle(),
+      idle(),
+    );
+    const service = new OrganiserParticipantsService(supabase);
+    await service.overview('org-1', { days: 30 });
+    await service.overview('org-2', { days: 30 });
+    await service.overview('org-1', { days: 7 });
+    expect(argsOf('tickets', 'select')).toHaveLength(3);
+  });
+
+  it('does not keep a failed load', async () => {
+    const { supabase, argsOf } = supabaseWith(fail('XX000'), idle(), idle());
+    const service = new OrganiserParticipantsService(supabase);
+    await expect(service.overview('org-1', { days: 30 })).rejects.toBeDefined();
+    await service.overview('org-1', { days: 30 });
+    expect(argsOf('tickets', 'select')).toHaveLength(2);
+  });
+
+  it('reloads once the 30 seconds are over', async () => {
+    jest.useFakeTimers();
+    try {
+      const { supabase, argsOf } = supabaseWith(idle(), idle(), idle(), idle());
+      const service = new OrganiserParticipantsService(supabase);
+      await service.overview('org-1', { days: 30 });
+      jest.setSystemTime(Date.now() + 31_000);
+      await service.overview('org-1', { days: 30 });
+      expect(argsOf('tickets', 'select')).toHaveLength(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
 describe('OrganiserParticipantsService', () => {
   it('scopes the list to the organiser and strips filter syntax from the search', async () => {
     const { supabase, argsOf } = supabaseWith(ok([], 0));

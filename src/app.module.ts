@@ -30,6 +30,7 @@ import { GrowthModule } from './organiser/growth/growth.module';
 import { WorkspaceModule } from './organiser/workspace/workspace.module';
 import { CompetitionsModule } from './organiser/competitions/competitions.module';
 import { PlatformModule } from './organiser/platform/platform.module';
+import { DomainsModule } from './organiser/domains/domains.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { PlatformModule } from './organiser/platform/platform.module';
     WorkspaceModule,
     CompetitionsModule,
     PlatformModule,
+    DomainsModule,
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     SupabaseModule,

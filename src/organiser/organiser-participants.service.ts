@@ -36,6 +36,8 @@ const INSIGHT_COLUMNS =
 /** PostgREST returns at most this many rows per request. */
 const BATCH = 1000;
 const PAGE_SIZE = 25;
+const OVERVIEW_TTL_MS = 30_000;
+const OVERVIEW_CACHE_MAX = 200;
 
 interface DbError {
   code: string;
@@ -200,7 +202,40 @@ export class OrganiserParticipantsService {
     return summariseStats(rows);
   }
 
-  async overview(organizerId: string, query: OverviewQueryDto) {
+  /** Short-lived answers of overview(), per service instance. Key = organiser + event + days, so tenants never share an entry. */
+  private readonly overviewCache = new Map<
+    string,
+    { at: number; value: Promise<unknown> }
+  >();
+
+  /**
+   * The overview pages through every ticket and aggregates in Node (F-45), so a refresh storm repeats that work.
+   * The answer is kept for OVERVIEW_TTL_MS per organiser/event/days; a failed load is never kept.
+   */
+  overview(organizerId: string, query: OverviewQueryDto) {
+    const key = `${organizerId}|${query.eventId ?? ''}|${query.days ?? 30}`;
+    const now = Date.now();
+    const hit = this.overviewCache.get(key);
+    if (hit && now - hit.at < OVERVIEW_TTL_MS)
+      return hit.value as ReturnType<
+        OrganiserParticipantsService['loadOverview']
+      >;
+    if (this.overviewCache.size >= OVERVIEW_CACHE_MAX) {
+      for (const [k, v] of this.overviewCache)
+        if (now - v.at >= OVERVIEW_TTL_MS) this.overviewCache.delete(k);
+      if (this.overviewCache.size >= OVERVIEW_CACHE_MAX)
+        this.overviewCache.clear();
+    }
+    const value = this.loadOverview(organizerId, query);
+    this.overviewCache.set(key, { at: now, value });
+    value.catch(() => {
+      if (this.overviewCache.get(key)?.value === value)
+        this.overviewCache.delete(key);
+    });
+    return value;
+  }
+
+  private async loadOverview(organizerId: string, query: OverviewQueryDto) {
     const tickets: InsightTicket[] = [];
     for (let from = 0; ; from += BATCH) {
       let request = this.supabase.client

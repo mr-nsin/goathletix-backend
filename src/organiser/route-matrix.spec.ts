@@ -74,6 +74,10 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
     kind: 'public',
     why: 'guest registration, rate limited',
   },
+  'ConfirmationStylesController.list': {
+    kind: 'public',
+    why: 'fixed catalogue of confirmation styles, no per-user data; rate limited',
+  },
   'BookingFeedbackController.submit': {
     kind: 'public',
     why: 'rating for a ticket id the caller holds; the ticket must be under 7 days old; rate limited; writes one row per ticket',
@@ -150,6 +154,18 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
   'PublicClickController.track': {
     kind: 'public',
     why: 'daily click counter for an event page; fixed kind list, no cookie, IP or user id stored; rate limited; always 204',
+  },
+  'PublicClickController.experiment': {
+    kind: 'public',
+    why: 'landing page A/B daily counter; event id, variant and kind only; rate limited; always 204',
+  },
+  'PublicDomainsController.resolve': {
+    kind: 'public',
+    why: 'custom host to organiser and event ids, verified names only; rate limited',
+  },
+  'PublicDomainsController.organiserPage': {
+    kind: 'public',
+    why: 'organiser name, logo and published events; rate limited',
   },
   'HealthController.live': { kind: 'public', why: 'liveness, no data' },
   'HealthController.ready': { kind: 'public', why: 'database ping, no data' },

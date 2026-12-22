@@ -10,6 +10,15 @@ Branch `codex/ga-071-organiser-feature-parity`: organiser API modules for GA-071
 ## Update 2026-12-23 (message log and WhatsApp templates)
 Per-participant message log reuses `notification_log` (broadcast send already writes queued/skipped rows; nothing is delivered, no provider). New reads: `GET organiser/:id/events/:eventId/messages` and `.../messages/summary` (participants.read, recipient never returned). `GET audit-log?entityId=` added. WhatsApp template drafts: `organiser/:id/whatsapp-templates` CRUD (communications.read/send), allowed placeholders only, status draft/ready (no Meta claim). Pending SQL `supabase/pending/20261223000002_message_log_whatsapp_templates.sql` NOT APPLIED; code answers `setup_needed` until it runs. UI: Communicate tabs Compose | Sent | WhatsApp templates; Participants detail tabs Details | Messages | Activity.
 
+## Update 2026-12-22 (GA-074 phases 2 and 4)
+Built, uncommitted: organiser default style (`/organiser/:id/landing-defaults`, inherited by events), microsite `/o/<slug>`, templates poster and spotlight, A/B test of hero and button text. Pending SQL `20261224000003` and `20261226000002_landing_experiment_counts.sql` NOT APPLIED. Details in the GA-074 note.
+
+## Update 2026-12-24 (GA-074 phase 1, landing pages)
+Event landing page templates built, uncommitted: shared module `landing.ts` in both repos, `GET/PUT organiser/:organizerId/events/:eventId/landing` (events.read / events.write), `landing` on `GET /events/:id/details` (published only), editor tab + `/organiser/events/[id]/landing`, public `EventPage` applies a published config. Pending SQL `supabase/pending/20261224000003_event_landing_config.sql` NOT APPLIED; until then the API says `available:false` and every page is Classic. Custom domains (phase 3) untouched.
+
+## Update 2026-12-24 (confirmation styles x7, feedback 1-10)
+Seven booking-confirmation styles (classic, pass, boarding, stamp, celebration, minimal-tick, wallet; `src/components/checkout/confirmation/looks.tsx`) with CSS-only one-shot animations and a static reduced-motion render; public `GET /confirmation-styles` (built-in list when the table is missing); feedback is now 1-10 with tags (POST /registrations/feedback; organiser summary has promoters/passives/detractors/score/top_tags). Pending SQL, NOT APPLIED: `supabase/pending/20261224000001_confirmation_styles.sql` and `20261224000004_feedback_scale_10.sql`. Research: `04 Delivery/GA-072-confirmation-styles-research.md`. The retired key `compact` reads as classic.
+
 ## Read order and authority
 
 When two sources disagree, the higher one wins and the lower one gets corrected.
@@ -326,3 +335,19 @@ this file must stay short enough to read every session. Append historical narrat
 - **Planned:** GA-073 admin console (KYC folded in, no /staff pages), GA-074 landing page templates + custom domains (hosting decision open).
 - Checks at commit: backend tsc clean, jest 58 suites / 884 tests; frontend tsc clean, eslint 0 errors, vitest 37 files / 340 tests.
 - Not checked: signed-in live rendering of any new screen; calendar click has no control on the event page yet.
+
+## 2026-12-23 — all pending SQL applied again
+- Owner applied 20261223000001..04. Verified read-only over the API: event_settings.confirmation_template, booking_feedbacks, whatsapp_templates, organiser_draws.exclude_previous_winners, event_click_counts, record_event_click(). **No pending SQL remains.** (notification_log index not visible over REST; owner ran the script.)
+
+## 2026-12-22 — organiser completion audit (uncommitted)
+- **Note:** `04 Delivery/GA-072-organiser-completion-audit.md` (table of 30 rows with fix and status).
+- **Fixed in this pass (frontend only, no SQL):** role route gate (`NoAccess`) and per-action role gating on events, tickets, coupons, waitlist, results, lucky draw, tracking links, communicate, participants; event workspace tabs Reports, Waitlist, Results, Teams; events list search and filter; `Status` retry; Modal focus trap; PageHeader tab arrow keys; readable audit-log actions; stale coupon warning removed; developer wording removed from "not switched on" notices.
+- **Remaining (no provider needed):** edit brand name, contact and website in Settings (needs endpoint); audit log "Who" names (needs join); demo data for Results, Waitlist, Team rosters; row-level edit of results and rosters. Provider-bound: add-ons, payouts, sending messages.
+- **Not checked:** signed-in live rendering and real non-owner roles.
+
+## 2026-12-23 — GA-074 all phases, confirmation styles, Overview redesign (committed)
+- Built: GA-074 phases 1-4 (8 landing templates, editor, organiser default style, /o/<slug> microsite, A/B of hero and button, custom domains minus certificate provider), 7 animated confirmation styles (DB catalogue) and 1-10 feedback, live organiser Overview (signed-in accounts had been shown the SAMPLE Overview; fixed inside OverviewDashboard, LiveSwitch untouched), organiser audit fixes, event page round 2, five unused packages removed, editor and QR decoder lazy-loaded.
+- **Pending SQL (owner applies, in order):** 20261224000001, 000003, 000004, 20261226000001, 000002.
+- Env for custom domains: PLATFORM_HOSTS, CUSTOM_DOMAIN_TARGET, NEXT_PUBLIC_PLATFORM_HOSTS; each custom origin also needs CORS_ORIGINS. Hosting/certificate provider not chosen.
+- **Next:** seller dashboard phase 1 (GA-075; an earlier agent was stopped before writing anything), then coach/academy, then admin (GA-073).
+- Checks: backend tsc clean, jest 63/1004; frontend tsc clean, eslint 0 errors, vitest 45/412. Signed-in live rendering not checked.

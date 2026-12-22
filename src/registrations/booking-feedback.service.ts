@@ -1,6 +1,10 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { SupabaseService } from '../supabase.service';
-import { cleanComment, withinFeedbackWindow } from './booking-feedback.logic';
+import {
+  cleanComment,
+  cleanTags,
+  withinFeedbackWindow,
+} from './booking-feedback.logic';
 import type { BookingFeedbackDto } from './dto/booking-feedback.dto';
 
 interface DbError {
@@ -49,16 +53,27 @@ export class BookingFeedbackService {
     if (!found.data || !withinFeedbackWindow(found.data.created_at)) {
       throw new NotFoundException('Ticket not found');
     }
-    const { error } = (await client.from('booking_feedbacks').upsert(
-      {
-        ticket_id: found.data.id,
-        event_id: found.data.event_id,
-        user_id: found.data.buyer_id,
-        rating: dto.rating,
-        comment: cleanComment(dto.comment),
-      },
-      { onConflict: 'ticket_id' },
-    )) as { error: DbError | null };
+    const row = {
+      ticket_id: found.data.id,
+      event_id: found.data.event_id,
+      user_id: found.data.buyer_id,
+      rating: dto.rating,
+      comment: cleanComment(dto.comment),
+      tags: cleanTags(dto.tags),
+    };
+    const save = (r: object) =>
+      client
+        .from('booking_feedbacks')
+        .upsert(r, { onConflict: 'ticket_id' }) as unknown as Promise<{
+        error: DbError | null;
+      }>;
+    let { error } = await save(row);
+    // The tags column comes from the 1-to-10 SQL file. Without it the rating and comment still save.
+    if (error && /tags/i.test(error.message ?? '')) {
+      const { tags: _tags, ...withoutTags } = row;
+      void _tags;
+      ({ error } = await save(withoutTags));
+    }
     if (error) {
       if (!missing(error)) this.logger.warn(`feedback save: ${error.message}`);
       return { saved: false };

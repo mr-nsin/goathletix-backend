@@ -28,6 +28,24 @@ export class ClickTrackingService {
     }
   }
 
+  /** A/B counter of a landing page. Never throws, same quiet rules as `record`. */
+  async recordExperiment(
+    eventId: string,
+    variant: string,
+    kind: string,
+  ): Promise<void> {
+    try {
+      const { error } = await this.supabase.client.rpc(
+        'record_landing_experiment',
+        { p_event_id: eventId, p_variant: variant, p_kind: kind },
+      );
+      if (error && !isMissing(error) && error.code !== '23503')
+        this.logger.warn(`experiment not counted -> ${error.code ?? 'error'}`);
+    } catch {
+      this.logger.warn('experiment not counted -> request failed');
+    }
+  }
+
   /** Clicks for the events in scope, or `ready: false` when the table is not there yet. Never invented. */
   async read(
     scopeIds: string[],

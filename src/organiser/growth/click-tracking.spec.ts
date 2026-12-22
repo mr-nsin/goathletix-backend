@@ -150,3 +150,26 @@ describe('computeInsights state split', () => {
     });
   });
 });
+
+describe('landing page A/B counter (GA-074)', () => {
+  it('counts through the one function and never throws', async () => {
+    const rpc = jest.fn().mockResolvedValue({ error: null });
+    const service = new ClickTrackingService({
+      client: { rpc },
+    } as unknown as SupabaseService);
+    await new PublicClickController(service).experiment({
+      eventId: EVT,
+      variant: 'b',
+      kind: 'view',
+    });
+    expect(rpc).toHaveBeenCalledWith('record_landing_experiment', {
+      p_event_id: EVT,
+      p_variant: 'b',
+      p_kind: 'view',
+    });
+    rpc.mockRejectedValue(new Error('down'));
+    await expect(
+      service.recordExperiment(EVT, 'a', 'register'),
+    ).resolves.toBeUndefined();
+  });
+});

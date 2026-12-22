@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { SupabaseService } from '../../supabase.service';
@@ -7,6 +11,7 @@ import {
   DivisionsDto,
   FeesDto,
   FormDto,
+  LandingDto,
   NumberSchemeDto,
   SettingsDto,
   SurveyDto,
@@ -88,9 +93,12 @@ describe('EventConfigService ownership', () => {
   it('returns 404 for every method when the event is not the organiser s', async () => {
     const { svc, calls } = build(notOwned);
     const attempts = [
+      () => svc.getLandingResults(ORG, EVT),
       svc.getSettings(ORG, EVT),
       svc.putSettings(ORG, EVT, USER, dtoOf(SettingsDto, {})),
       svc.getFeedback(ORG, EVT),
+      svc.getLanding(ORG, EVT),
+      svc.putLanding(ORG, EVT, USER, dtoOf(LandingDto, {})),
       svc.getFees(ORG, EVT),
       svc.putFees(ORG, EVT, USER, dtoOf(FeesDto, { items: [] })),
       svc.getTabs(ORG, EVT),
@@ -738,7 +746,7 @@ describe('booking confirmation look', () => {
       0,
     );
     expect(
-      await errorsOf(SettingsDto, { confirmationTemplate: 'neon' }),
+      await errorsOf(SettingsDto, { confirmationTemplate: 'Neon Glow!' }),
     ).toBeGreaterThan(0);
     const { svc } = build((t) =>
       t === 'events'
@@ -750,19 +758,74 @@ describe('booking confirmation look', () => {
     );
   });
 
+  it('rejects a style key that is not in the catalogue, and accepts the new ones', async () => {
+    const { svc } = build();
+    await expect(
+      svc.putSettings(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(SettingsDto, { confirmationTemplate: 'neon' }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      svc.putSettings(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(SettingsDto, { confirmationTemplate: 'boarding' }),
+      ),
+    ).resolves.toBeDefined();
+  });
+
+  it('uses the database list when confirmation_styles exists (a deactivated style is refused)', async () => {
+    const { svc } = build((t, ops) =>
+      t === 'confirmation_styles'
+        ? {
+            data: [
+              {
+                key: 'classic',
+                name: 'Classic',
+                description: '',
+                sort: 10,
+                config: {},
+              },
+            ],
+            error: null,
+          }
+        : owned(t, ops),
+    );
+    await expect(
+      svc.putSettings(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(SettingsDto, { confirmationTemplate: 'stamp' }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      svc.putSettings(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(SettingsDto, { confirmationTemplate: 'classic' }),
+      ),
+    ).resolves.toBeDefined();
+  });
+
   it('saves the template as confirmation_template', async () => {
     const { svc, calls } = build();
     const saved = await svc.putSettings(
       ORG,
       EVT,
       USER,
-      dtoOf(SettingsDto, { confirmationTemplate: 'compact' }),
+      dtoOf(SettingsDto, { confirmationTemplate: 'minimal-tick' }),
     );
     const write = calls
       .filter((c) => c.table === 'event_settings')
       .flatMap((c) => c.ops.filter(([op]) => op === 'upsert'))[0][1][0];
-    expect(write).toMatchObject({ confirmation_template: 'compact' });
-    expect(saved.confirmation_template).toBe('compact');
+    expect(write).toMatchObject({ confirmation_template: 'minimal-tick' });
+    expect(saved.confirmation_template).toBe('minimal-tick');
   });
 
   it('falls back to classic when the column is not there yet', async () => {
@@ -796,8 +859,18 @@ describe('booking confirmation look', () => {
 describe('booking feedback summary (organiser)', () => {
   it('summarises ratings without personal details', async () => {
     const rows = [
-      { rating: 5, comment: 'Smooth', created_at: '2026-12-01T10:00:00Z' },
-      { rating: 3, comment: null, created_at: '2026-12-01T09:00:00Z' },
+      {
+        rating: 9,
+        comment: 'Smooth',
+        tags: ['fast'],
+        created_at: '2026-12-01T10:00:00Z',
+      },
+      {
+        rating: 3,
+        comment: null,
+        tags: [],
+        created_at: '2026-12-01T09:00:00Z',
+      },
     ];
     const { svc } = build((t) =>
       t === 'events'
@@ -807,8 +880,12 @@ describe('booking feedback summary (organiser)', () => {
     const out = await svc.getFeedback(ORG, EVT);
     expect(out).toMatchObject({
       count: 2,
-      average: 4,
-      distribution: [0, 0, 1, 0, 1],
+      average: 6,
+      distribution: [0, 0, 1, 0, 0, 0, 0, 0, 1, 0],
+      promoters: 1,
+      detractors: 1,
+      score: null,
+      top_tags: [{ tag: 'fast', count: 1 }],
       available: true,
     });
     expect(out.recent).toEqual([rows[0]]);
@@ -827,9 +904,214 @@ describe('booking feedback summary (organiser)', () => {
     expect(await svc.getFeedback(ORG, EVT)).toEqual({
       count: 0,
       average: null,
-      distribution: [0, 0, 0, 0, 0],
+      distribution: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      promoters: 0,
+      passives: 0,
+      detractors: 0,
+      score: null,
+      top_tags: [],
       recent: [],
       available: false,
     });
+  });
+});
+
+describe('landing page (GA-074)', () => {
+  const missingColumn = (table: string) =>
+    table === 'events'
+      ? { data: { id: EVT }, error: null }
+      : {
+          data: null,
+          error: {
+            code: '42703',
+            message: 'column event_settings.landing does not exist',
+          },
+        };
+
+  it('answers the Classic draft when nothing is saved', async () => {
+    const { svc } = build((t) =>
+      t === 'events'
+        ? { data: { id: EVT }, error: null }
+        : { data: null, error: null },
+    );
+    const r = await svc.getLanding(ORG, EVT);
+    expect(r).toMatchObject({ stored: false, available: true });
+    expect(r.landing.template).toBe('classic');
+    expect(r.landing.status).toBe('draft');
+  });
+
+  it('reads a missing column as Classic, not an error', async () => {
+    const { svc } = build(missingColumn);
+    const r = await svc.getLanding(ORG, EVT);
+    expect(r).toMatchObject({ stored: false, available: false });
+  });
+
+  it('normalises a stored value on read', async () => {
+    const { svc } = build((t) =>
+      t === 'events'
+        ? { data: { id: EVT }, error: null }
+        : {
+            data: {
+              landing: { template: 'bold', evil: 1, status: 'published' },
+            },
+            error: null,
+          },
+    );
+    const r = await svc.getLanding(ORG, EVT);
+    expect(r.landing.template).toBe('bold');
+    expect(r.landing).not.toHaveProperty('evil');
+  });
+
+  it('stores the normalised config and audits it', async () => {
+    const { svc, calls } = build();
+    const r = await svc.putLanding(
+      ORG,
+      EVT,
+      USER,
+      dtoOf(LandingDto, {
+        template: 'minimal',
+        status: 'published',
+        cta: { label: 'x'.repeat(60) },
+      }),
+    );
+    expect(r.landing.cta.label).toHaveLength(24);
+    const up = calls.find((c) => c.table === 'event_settings')!;
+    const row = up.ops.find(([op]) => op === 'upsert')![1][0] as {
+      event_id: string;
+      landing: { template: string };
+    };
+    expect(row.event_id).toBe(EVT);
+    expect(row.landing.template).toBe('minimal');
+    expect(calls.some((c) => c.table === 'organizer_audit_log')).toBe(true);
+  });
+
+  it('rejects non-https footer links and unknown templates, writing nothing', async () => {
+    const { svc, calls } = build();
+    await expect(
+      svc.putLanding(
+        ORG,
+        EVT,
+        USER,
+        dtoOf(LandingDto, {
+          footer: { links: [{ label: 'a', url: 'http://a.com' }] },
+        }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      svc.putLanding(ORG, EVT, USER, dtoOf(LandingDto, { template: 'nope' })),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(calls.some((c) => c.ops.some(([op]) => op === 'upsert'))).toBe(
+      false,
+    );
+  });
+
+  it('says so when the column is missing instead of pretending to save', async () => {
+    const { svc } = build((t, ops) =>
+      t === 'events'
+        ? { data: { id: EVT }, error: null }
+        : ops.some(([op]) => op === 'upsert')
+          ? {
+              data: null,
+              error: {
+                code: '42703',
+                message:
+                  'column "landing" of relation "event_settings" does not exist',
+              },
+            }
+          : { data: [], error: null },
+    );
+    await expect(
+      svc.putLanding(ORG, EVT, USER, dtoOf(LandingDto, {})),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('the DTO caps sections and drops unknown top-level keys', async () => {
+    expect(
+      await errorsOf(LandingDto, { sections: new Array(41).fill({}) }),
+    ).toBeGreaterThan(0);
+    expect(await errorsOf(LandingDto, { template: 'bold' })).toBe(0);
+  });
+});
+
+describe('organiser landing defaults and A/B results (GA-074)', () => {
+  const orgRow = (row: unknown) => (t: string) =>
+    t === 'organizers'
+      ? { data: row, error: null }
+      : t === 'events'
+        ? { data: { id: EVT }, error: null }
+        : { data: null, error: null };
+
+  it('reads and writes only the organiser own row, audited, without an experiment', async () => {
+    const { svc, calls } = build(orgRow({ id: ORG }));
+    await svc.getLandingDefaults(ORG);
+    const r = await svc.putLandingDefaults(
+      ORG,
+      USER,
+      dtoOf(LandingDto, {
+        template: 'poster',
+        status: 'published',
+        experiment: { enabled: true, variantB: { ctaLabel: 'Go' } },
+      }),
+    );
+    expect(r.landing.template).toBe('poster');
+    expect(r.landing).not.toHaveProperty('experiment');
+    const own = calls.filter((c) => c.table === 'organizers');
+    expect(own).toHaveLength(2);
+    for (const c of own) expect(c.ops).toContainEqual(['eq', ['id', ORG]]);
+    expect(calls.some((c) => c.table === 'organizer_audit_log')).toBe(true);
+  });
+
+  it('rejects an invalid default and writes nothing', async () => {
+    const { svc, calls } = build(orgRow({ id: ORG }));
+    await expect(
+      svc.putLandingDefaults(
+        ORG,
+        USER,
+        dtoOf(LandingDto, { template: 'nope' }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('tells an event editor which published default it inherits', async () => {
+    const published = build(
+      orgRow({
+        landing_defaults: { status: 'published', template: 'minimal' },
+      }),
+    );
+    expect((await published.svc.getLanding(ORG, EVT)).inherited?.template).toBe(
+      'minimal',
+    );
+    const draft = build(
+      orgRow({ landing_defaults: { status: 'draft', template: 'minimal' } }),
+    );
+    expect((await draft.svc.getLanding(ORG, EVT)).inherited).toBeNull();
+  });
+
+  it('adds up the A/B counters and says when the table is missing', async () => {
+    const { svc } = build((t) =>
+      t === 'events'
+        ? { data: { id: EVT }, error: null }
+        : {
+            data: [
+              { variant: 'a', views: 3, register_clicks: 1 },
+              { variant: 'a', views: 2, register_clicks: 0 },
+              { variant: 'b', views: 4, register_clicks: 2 },
+              { variant: 'x', views: 9, register_clicks: 9 },
+            ],
+            error: null,
+          },
+    );
+    expect(await svc.getLandingResults(ORG, EVT)).toEqual({
+      ready: true,
+      a: { views: 5, registerClicks: 1 },
+      b: { views: 4, registerClicks: 2 },
+    });
+    const missing = build((t) =>
+      t === 'events'
+        ? { data: { id: EVT }, error: null }
+        : { data: null, error: { code: '42P01', message: 'no table' } },
+    );
+    expect((await missing.svc.getLandingResults(ORG, EVT)).ready).toBe(false);
   });
 });

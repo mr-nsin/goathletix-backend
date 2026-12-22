@@ -1,6 +1,6 @@
 ---
 type: task
-status: planned
+status: phases-1-2-4-built
 owner: organiser-growth
 tags: [ga-074, landing-page, custom-domain, templates, branding]
 created: 2026-12-22
@@ -11,6 +11,28 @@ created: 2026-12-22
 Requested by the owner 2026-12-22, modelled on Dukaan (store templates, own domain) and Zoho Backstage
 (branded event site on the organiser's domain). An organiser should be able to give an event, or all of their
 events, a branded landing page, pick a starting template, customise it, and serve it from their own domain.
+
+## Status (2026-12-24): phase 1 built, not applied
+
+Phase 1 is in the working tree (not committed). What exists:
+
+| Piece | Where |
+| --- | --- |
+| Shared pure module (types, 6 presets, validate/normalise, contrast helpers, tests) | `goathletix-frontend/src/lib/landing/landing.ts` (+ `landing.test.ts`); duplicated on purpose in `goathletix-backend/src/organiser/event-config/landing.ts` (+ `landing.spec.ts`). Keep the two in step. |
+| Storage | `event_settings.landing jsonb` (null = Classic, 8 KB cap) and `organizers.landing_defaults jsonb` (column only; phase 2 reads it). Pending SQL `supabase/pending/20261224000003_event_landing_config.sql`, NOT APPLIED. |
+| API | `GET` and `PUT organiser/:organizerId/events/:eventId/landing` in the event-config module. Read needs `events.read`, write needs `events.write` (there is no `events.update` permission in this codebase). Server validates, rejects non-https links and unknown templates with 400, caps size, audits `landing.update`. A missing column answers `available:false` on read and 503 on write. Public `GET /events/:id/details` returns `landing` only when published (else null). |
+| Editor | "Landing page" tab in the event workspace (live and sample) and the page `/organiser/events/[id]/landing`: template cards, theme with contrast warnings, hero, section show/hide/reorder (locked rows, keyboard), button text, footer links, phone and laptop live preview (real `EventPage` in an iframe on `/landing-preview`), Save draft, Publish, Reset to Classic. Sample account stores in localStorage (`ga.landing.v1`). |
+| Public page | `EventPage` applies a published config through `data-template`, `--lp-*` variables, CSS order/hide rules (`components/event/landing-theme.css`), the nav follows the configured order, button text and footer links. No config or a draft renders exactly as before. |
+
+Still open in phase 1: apply the SQL; live signed-in save and publish not exercised against a real database; the preview shows sample event content (a draft event is not served by the public API); the sample (demo) account's saved config is not applied to `/preview/event/[id]`; template looks are CSS-only (Bold has no title-over-image, Schedule has no date strip, Gallery has no extra photo grid beyond moving Photos first); the hero uses the event cover (no separate hero image upload); `organizers.landing_defaults` has no UI.
+Phases 2 to 4 are untouched.
+
+## Status (2026-12-22): phases 2 and 4 built, not applied, not committed
+
+- Phase 2: `GET/PUT organiser/:organizerId/landing-defaults` (events.read / events.write, audit `landing.defaults`, no A/B in defaults). An event with no published page of its own shows the organiser's published default (event config wins; drafts ignored). Editor at `/organiser/landing-defaults` ("Default style", same `LandingEditor`). Microsite `/o/<slug>` now shows logo, bio, upcoming and past public published events, themed by the default (else brand colour), with title, description, canonical and Open Graph tags; 404 for unknown. `GET /domains/organisers/:slug` returns those fields and lists public events only (the phase 3 version also listed private published ones). `/o` draws no consumer header or footer.
+- Phase 4: templates `poster` and `spotlight`; Bold puts the title over the picture; Schedule has a date strip. Optional `experiment` in the config (hero style and button text for version B): 50/50, sessionStorage only, Do Not Track or GPC always A and uncounted. `POST /analytics/experiments` (throttled, 204), `GET .../landing/results`; no comparison shown under 100 views per version. SQL `supabase/pending/20261226000002_landing_experiment_counts.sql`, NOT APPLIED.
+- Needs applied to work live: `20261224000003` and `20261226000002`.
+- Gaps: the landing SQL is not applied, so no live save, inheritance or counting has been exercised against the database; results are all-time and mix earlier version B setups; custom-domain browsers cannot post counts until CORS allows the domain (as for click counting); the microsite has no sitemap entry.
 
 ## Scope
 
@@ -90,12 +112,40 @@ Required blocks (key facts, tickets, register button, lifecycle banner, organise
 - Whether the organiser microsite replaces the existing organiser card page or sits beside it.
 - Template count for launch (6 proposed).
 
+## Phase 3: built without a hosting provider (2026-12-22)
+
+SQL `supabase/pending/20261226000001_organiser_domains.sql` (NOT APPLIED). Backend `src/organiser/domains/`; frontend
+`src/proxy.ts`, `src/lib/domains/`, `/organiser/domains`, and a minimal `/o/<slug>` page (name, logo, published events; the
+full microsite is still phase 2). Provider work sits behind `DomainHosting`, whose only implementation is `manual`.
+
+Env vars (names only):
+
+| Name | Where | Purpose |
+| --- | --- | --- |
+| `PLATFORM_HOSTS` | backend | Our own host names; they and their subdomains cannot be claimed |
+| `CUSTOM_DOMAIN_TARGET` | backend | Host (or IP) organisers point CNAME/A at; unset means nothing can be verified |
+| `NEXT_PUBLIC_PLATFORM_HOSTS` | frontend | Hosts served normally (`*.x` covers subdomains). First plain entry is where sign-in and checkout are sent. Unset in production turns custom-domain routing off |
+
+The hosting decision still unblocks:
+
+- Attaching a verified domain at the edge and issuing and renewing its certificate (a second `DomainHosting`; only then does status become `active`).
+- The value of `CUSTOM_DOMAIN_TARGET` (and fixed A addresses for apex domains).
+- Whether the host passes the original `Host` header to Next (the proxy reads `Host` only, never `X-Forwarded-Host`).
+- Periodic re-checking of DNS (no scheduler exists; a domain is re-checked only when someone presses Check now).
+
+Sign-in and payment: on a custom host, sign-in, account, dashboards and checkout redirect to the first platform host, so no
+per-domain Supabase redirect URL is needed now. If they are ever served on the custom domain, each verified domain must be
+added to Supabase Auth redirect URLs (and the payment provider's allow list), and to the API's `CORS_ORIGINS`.
+
+Open: browser calls from a custom domain to the API (waitlist, click counting) are refused by CORS until `CORS_ORIGINS`
+includes that origin or the API learns verified domains.
+
 ## Verification (to fill when built)
 
 | Check | Result |
 | --- | --- |
-| Template switch keeps all data | not run |
-| Contrast warning works | not run |
+| Template switch keeps all data | Unit-tested (applyTemplate keeps button text, links, status; every preset keeps all 19 sections); rendered for 6 templates on the sample event |
+| Contrast warning works | Unit-tested (WCAG ratios, readable text pick, warnings) and seen in the editor |
 | Domain verification, takeover attempts rejected | not run |
 | Unknown host returns 404 | not run |
-| Widths 375/768/1440/1920, light and dark | not checked |
+| Widths 375/768/1440/1920, light and dark | See the handoff for what was looked at; live signed-in rendering not checked |

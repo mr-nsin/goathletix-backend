@@ -20,9 +20,14 @@ Hand-run SQL that is NOT in `supabase/migrations/` on purpose: the Supabase GitH
 | 20261222000002_bib_and_kyc.sql | assign_bibs() function, kyc_requested_fields column, kyc_status needs_more_info value | Applied (owner 2026-12-22), function and column verified by API; KYC constraint not visible over REST |
 | 20261222000003_results_waitlist_teams.sql | events_results, events_waitlist, events_waitlist_invites, team_members | Applied (owner 2026-12-22), tables verified by API |
 | 20261222000004_platform.sql | organiser_api_keys (hashed, scoped) | Applied (owner 2026-12-22), table verified by API |
-| 20261223000001_confirmation_and_feedback.sql | event_settings.confirmation_template (classic, pass, compact, celebration), booking_feedbacks table (RLS on, no public policy) | NOT APPLIED |
-| 20261223000002_message_log_whatsapp_templates.sql | whatsapp_templates table, idx_notification_log_ticket_created index | NOT APPLIED |
-| 20261223000003_draw_exclude_previous_winners.sql | organiser_draws.exclude_previous_winners boolean (redraw keeps skipping earlier winners) | NOT APPLIED |
-| 20261223000004_event_click_counts.sql | event_click_counts (daily click totals per event and kind) and record_event_click() | NOT APPLIED |
+| 20261223000001_confirmation_and_feedback.sql | event_settings.confirmation_template (classic, pass, compact, celebration), booking_feedbacks table (RLS on, no public policy) | Applied (owner 2026-12-23), objects verified by API |
+| 20261223000002_message_log_whatsapp_templates.sql | whatsapp_templates table, idx_notification_log_ticket_created index | Applied (owner 2026-12-23), objects verified by API |
+| 20261223000003_draw_exclude_previous_winners.sql | organiser_draws.exclude_previous_winners boolean (redraw keeps skipping earlier winners) | Applied (owner 2026-12-23), objects verified by API |
+| 20261223000004_event_click_counts.sql | event_click_counts (daily click totals per event and kind) and record_event_click() | Applied (owner 2026-12-23), objects verified by API |
+| 20261224000001_confirmation_styles.sql | confirmation_styles table (7 seeded styles, RLS on, no policy); replaces the event_settings confirmation CHECK with a foreign key | NOT APPLIED |
+| 20261224000004_feedback_scale_10.sql | booking_feedbacks.rating widened to 1-10, tags text[] (max 5, fixed list) | NOT APPLIED |
+| 20261224000003_event_landing_config.sql | event_settings.landing jsonb (landing page template and customisation, 8 KB cap), organizers.landing_defaults jsonb | NOT APPLIED |
+| 20261226000001_organiser_domains.sql | organiser_domains table for custom domains (RLS on, no policies) | NOT APPLIED |
+| 20261226000002_landing_experiment_counts.sql | landing_experiment_counts (daily views and register clicks per landing page version) and record_landing_experiment(), RLS on, no policy, service_role only | NOT APPLIED |
 
 Irreversible scripts live in `../manual/` and are never listed here.

@@ -7,6 +7,7 @@ import {
   IsDateString,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -18,10 +19,6 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import {
-  CONFIRMATION_TEMPLATES,
-  type ConfirmationTemplate,
-} from '../confirmation-template';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const STATION_KEY = /^[a-z][a-z_]{1,23}$/;
@@ -81,8 +78,8 @@ export class SettingsDto {
 
   /** Look of the booking confirmation screen. Needs supabase/pending/20261223000001_confirmation_and_feedback.sql. */
   @IsOptional()
-  @IsIn(CONFIRMATION_TEMPLATES)
-  confirmationTemplate?: ConfirmationTemplate;
+  @Matches(/^[a-z0-9-]{1,40}$/)
+  confirmationTemplate?: string;
 
   /** Event-day stations this event runs (check-in, kit, medal, refreshments, ...). Needs supabase/pending/*_event_form_fields.sql. */
   @IsOptional()
@@ -239,4 +236,19 @@ export class FormDto {
   @ValidateNested({ each: true })
   @Type(() => FormFieldDto)
   fields!: FormFieldDto[];
+}
+
+/**
+ * Landing page (GA-074). The shape is checked loosely here (whitelist keeps only these keys) and strictly by
+ * validateLanding() in landing.ts, which the service always runs: the client is never trusted.
+ */
+export class LandingDto {
+  @IsOptional() @IsString() @MaxLength(20) status?: string;
+  @IsOptional() @IsString() @MaxLength(20) template?: string;
+  @IsOptional() @IsObject() theme?: Record<string, unknown>;
+  @IsOptional() @IsObject() hero?: Record<string, unknown>;
+  @IsOptional() @IsArray() @ArrayMaxSize(40) sections?: unknown[];
+  @IsOptional() @IsObject() cta?: Record<string, unknown>;
+  @IsOptional() @IsObject() footer?: Record<string, unknown>;
+  @IsOptional() @IsObject() experiment?: Record<string, unknown>;
 }

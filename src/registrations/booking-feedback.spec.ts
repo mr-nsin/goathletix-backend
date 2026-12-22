@@ -6,6 +6,7 @@ import { BookingFeedbackService } from './booking-feedback.service';
 import { BookingFeedbackDto } from './dto/booking-feedback.dto';
 import {
   cleanComment,
+  cleanTags,
   summariseFeedback,
   withinFeedbackWindow,
 } from './booking-feedback.logic';
@@ -60,32 +61,104 @@ describe('booking feedback logic', () => {
     expect(cleanComment('a'.repeat(400))).toHaveLength(300);
   });
 
-  it('summarises honestly: no rows means no average', () => {
+  it('keeps only known tags, unique, at most five', () => {
+    expect(cleanTags(['fast', 'fast', 'nope', 'slow'])).toEqual([
+      'fast',
+      'slow',
+    ]);
+    expect(cleanTags('fast')).toEqual([]);
+    expect(
+      cleanTags([
+        'easy_to_find',
+        'simple_checkout',
+        'clear_information',
+        'fast',
+        'good_price',
+        'slow',
+      ]),
+    ).toHaveLength(5);
+  });
+
+  it('summarises honestly: no rows means no average and no score', () => {
     expect(summariseFeedback([])).toEqual({
       count: 0,
       average: null,
-      distribution: [0, 0, 0, 0, 0],
+      distribution: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      promoters: 0,
+      passives: 0,
+      detractors: 0,
+      score: null,
+      top_tags: [],
       recent: [],
     });
+  });
+
+  it('splits promoters 9-10, passives 7-8, detractors 1-6 and scores from five answers', () => {
+    const row = (
+      rating: number,
+      tags: string[] = [],
+      comment: string | null = null,
+    ) => ({
+      rating,
+      tags,
+      comment,
+      created_at: 'x',
+    });
+    const few = summariseFeedback([row(10), row(3), row(8), row(9)]);
+    expect(few.count).toBe(4);
+    expect(few.score).toBeNull();
     const s = summariseFeedback([
-      { rating: 5, comment: 'a', created_at: 'x' },
-      { rating: 4, comment: null, created_at: 'y' },
-      { rating: 9, comment: 'bad', created_at: 'z' },
+      row(10, ['fast', 'good_price'], 'great'),
+      row(9, ['fast']),
+      row(8),
+      row(6, ['slow'], 'meh'),
+      row(1, ['slow', 'payment_issue']),
+      row(11), // out of range: ignored
     ]);
-    expect(s.count).toBe(2);
-    expect(s.average).toBe(4.5);
-    expect(s.distribution).toEqual([0, 0, 0, 1, 1]);
-    expect(s.recent).toHaveLength(2);
+    expect(s.count).toBe(5);
+    expect(s.average).toBe(6.8);
+    expect(s.distribution).toEqual([1, 0, 0, 0, 0, 1, 0, 1, 1, 1]);
+    expect([s.promoters, s.passives, s.detractors]).toEqual([2, 1, 2]);
+    expect(s.score).toBe(0);
+    expect(s.top_tags[0]).toEqual({ tag: 'fast', count: 2 });
+    expect(s.recent.map((r) => r.rating)).toEqual(
+      [10, 9, 6, 1].filter((n) => [10, 9, 6, 1].includes(n)),
+    );
+    expect(s.recent[0]).toEqual({
+      rating: 10,
+      tags: ['fast', 'good_price'],
+      comment: 'great',
+      created_at: 'x',
+    });
   });
 });
 
 describe('BookingFeedbackDto', () => {
   const bad = async (d: object) =>
     (await validate(d, { whitelist: true })).length;
-  it('needs a uuid, a rating of 1 to 5 and a comment of at most 300', async () => {
+  it('needs a uuid, a rating of 1 to 10, known tags and a comment of at most 300', async () => {
     expect(await bad(dto())).toBe(0);
     expect(await bad(dto({ rating: 0 }))).toBeGreaterThan(0);
-    expect(await bad(dto({ rating: 6 }))).toBeGreaterThan(0);
+    expect(await bad(dto({ rating: 11 }))).toBeGreaterThan(0);
+    expect(await bad(dto({ rating: 10 }))).toBe(0);
+    expect(await bad(dto({ rating: 5.5 }))).toBeGreaterThan(0);
+    expect(await bad(dto({ tags: ['fast', 'slow'] }))).toBe(0);
+    expect(await bad(dto({ tags: ['<script>'] }))).toBeGreaterThan(0);
+    expect(await bad(dto({ tags: ['fast', 'fast'] }))).toBeGreaterThan(0);
+    expect(
+      await bad(
+        dto({
+          tags: [
+            'fast',
+            'slow',
+            'other',
+            'good_price',
+            'easy_to_find',
+            'confusing',
+          ],
+        }),
+      ),
+    ).toBeGreaterThan(0);
     expect(await bad(dto({ ticketId: 'x' }))).toBeGreaterThan(0);
     expect(await bad(dto({ comment: 'a'.repeat(301) }))).toBeGreaterThan(0);
     expect(await bad(dto({ comment: 'a'.repeat(300) }))).toBe(0);
@@ -100,7 +173,9 @@ describe('BookingFeedbackService', () => {
 
   it('upserts one row per ticket', async () => {
     const { svc, upserts } = build(ticket());
-    await expect(svc.submit(dto({ comment: ' ok ' }))).resolves.toEqual({
+    await expect(
+      svc.submit(dto({ comment: ' ok ', tags: ['fast', 'bogus'] })),
+    ).resolves.toEqual({
       saved: true,
     });
     expect(upserts[0]).toEqual([
@@ -110,9 +185,43 @@ describe('BookingFeedbackService', () => {
         user_id: 'u1',
         rating: 4,
         comment: 'ok',
+        tags: ['fast'],
       },
       { onConflict: 'ticket_id' },
     ]);
+  });
+
+  it('still saves rating and comment when the tags column is not there yet', async () => {
+    const calls: Record<string, unknown>[] = [];
+    const client = {
+      from(table: string) {
+        if (table === 'tickets') {
+          const b: Record<string, unknown> = {};
+          b.select = () => b;
+          b.eq = () => b;
+          b.maybeSingle = () => Promise.resolve(ticket());
+          return b;
+        }
+        return {
+          upsert: (row: Record<string, unknown>) => {
+            calls.push(row);
+            return Promise.resolve(
+              'tags' in row
+                ? { error: { message: 'column "tags" does not exist' } }
+                : { error: null },
+            );
+          },
+        };
+      },
+    };
+    const svc = new BookingFeedbackService({
+      client,
+    } as unknown as SupabaseService);
+    await expect(svc.submit(dto({ tags: ['fast'] }))).resolves.toEqual({
+      saved: true,
+    });
+    expect(calls).toHaveLength(2);
+    expect('tags' in calls[1]).toBe(false);
   });
 
   it('answers 404 for an unknown ticket and for one older than 7 days', async () => {

@@ -1,6 +1,8 @@
 import { HttpException } from '@nestjs/common';
 import type { SupabaseService } from '../supabase.service';
 import { AuditLogService } from './audit/audit-log.service';
+import { ManualDomainHosting } from './domains/domain-hosting';
+import { DomainsService } from './domains/domains.service';
 import { CertificatesService } from './certificates/certificates.service';
 import { WhatsappTemplatesService } from './communications/whatsapp-templates.service';
 import { CommunicationsService } from './communications/communications.service';
@@ -136,6 +138,10 @@ interface Case {
 }
 
 const dto = <T = never>(value: object) => value as unknown as T;
+
+/** Refusal happens before any DNS lookup, so the resolver is never used here. */
+const domains = (s: SupabaseService) =>
+  new DomainsService(s, dto({}), new ManualDomainHosting());
 
 const CASES: Case[] = [
   // ---- events and lifecycle
@@ -576,7 +582,11 @@ const CASES: Case[] = [
   {
     id: 'GrowthController.insightsReport',
     kind: 'refuse',
-    run: (s) => new InsightsService(s, new ClickTrackingService(s)).insights(ORG, dto({ eventId: EVT })),
+    run: (s) =>
+      new InsightsService(s, new ClickTrackingService(s)).insights(
+        ORG,
+        dto({ eventId: EVT }),
+      ),
   },
   {
     id: 'GrowthController.listLinks',
@@ -661,6 +671,23 @@ const CASES: Case[] = [
         EVT,
         TICKET,
       ),
+  },
+  // ---- custom domains (eventId in the body and domainId may belong to another organiser)
+  {
+    id: 'DomainsController.add',
+    kind: 'refuse',
+    run: (s) =>
+      domains(s).add(ORG, USER, dto({ hostname: 'a.club.org', eventId: EVT })),
+  },
+  {
+    id: 'DomainsController.check',
+    kind: 'refuse',
+    run: (s) => domains(s).check(ORG, USER, OBJ),
+  },
+  {
+    id: 'DomainsController.remove',
+    kind: 'refuse',
+    run: (s) => domains(s).remove(ORG, USER, OBJ),
   },
   // ---- audit
   {

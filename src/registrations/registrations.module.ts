@@ -7,6 +7,7 @@ import {
   InternalRegistrationsController,
   RegistrationsController,
 } from './registrations.controller';
+import { ConfirmationStylesController } from '../confirmation-styles/confirmation-styles.controller';
 import { RegistrationsService } from './registrations.service';
 
 @Module({
@@ -15,6 +16,7 @@ import { RegistrationsService } from './registrations.service';
     RegistrationsController,
     BookingFeedbackController,
     InternalRegistrationsController,
+    ConfirmationStylesController,
   ],
   providers: [RegistrationsService, BookingFeedbackService, InternalKeyGuard],
   exports: [RegistrationsService],

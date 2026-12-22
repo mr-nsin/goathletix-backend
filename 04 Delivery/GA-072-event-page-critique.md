@@ -41,3 +41,19 @@ Evidence: audit screenshots of a live event (`/events/ea088c7f-...`, a sparse re
 ## Verification
 
 Recorded in the handoff for this task: type check, lint, tests, and viewport audit with screenshots at 375, 768, 1440, 1920 in light and dark, plus rendered cancelled and postponed states.
+
+## Round 2
+
+Evidence: audit screenshots (light and dark, 375, 768, 1440, 1920) of `sample-tata-mumbai-marathon-2027` (every section), `sample-pune-open-badminton-championship-2026` and the live `ea088c7f-...` event, plus tall headless captures so sections below the fold were actually seen (Details, About, What's included, Photos, Course, Format, Eligibility, Schedule, Prizes, Policies, Safety, Venue, Reviews, FAQ, Documents, Sponsors, Hosted by).
+
+| Area | Problem seen | Change |
+| --- | --- | --- |
+| Ticket rows | About 275px tall each at 1440: boxed "What's included" grid, wide gaps, the Add button pushed to the bottom of a tall column with empty space above it. | 104px stub, 232px price column, 16px padding. Included items become a label plus one wrapped line. Price block and Add button centred together. Every field kept; Add flow and the sticky summary untouched. Rows are about 220px. |
+| Side rail | With the register panel, the 15 to 18 item "On this page" list and social links the column was taller than a 900px window, and its scrollbar was hidden, so social links and parts of the list could not be reached. | Social links moved out of the rail into the end of the page (next to Hosted by, or a "Follow" nav entry when there is no organiser). The panel never scrolls; the rail list scrolls inside its own box with a visible thin scrollbar and keeps the active link in view. |
+| Cover and panel gap | Cover in row 1, register panel in row 3: 60 to 95px of dead space between them, so Register sat lower than needed. | Grid re-flowed: title block spans two rows, panel starts directly under the cover. Cover stretches to the title block height (220 to 360px). |
+| Add to calendar | Missing. | Client-built .ics (string-split dates, floating local time, all-day for no time or multi-day, 3h default length) under the date, `data-track-click="calendar"`. Hidden for cancelled, postponed and finished events. |
+| Waiting list | `ev-waitlist-slot` empty. | Accessible form (name, email, optional phone, ticket) in the panel when the event has a waiting list, tickets are sold here, registration is open and a category is sold out. Collapsed "Sold out? Join the waiting list" when other categories are open, expanded when all are sold out. Honest success and error states; nothing kept in the browser. |
+| Reviews | The disabled write-a-review form (about 600px) came before the reviews. | Reviews first; the form folds away below them. |
+| Reveal | Sections below the fold stayed hidden in full-page captures and print. | Reduced motion: nothing is armed. Print: forced visible. Without JS nothing was ever hidden. |
+| Tablet and phone | 768 cover was 400px tall and pushed the title to 560px. Phone cover and fact rows were generous. | 21:8 cover at 600 to 959px, 2:1 on phones, tighter fact rows. Register stays one tap away through the bottom bar. |
+| Not changed | Course map sample image has its caption overlapping the "Course map" badge (inside the sample asset). Eligibility "Documents to bring" is a narrow column. Finished events show only a status line in the panel. | Noted for a later round. |

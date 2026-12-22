@@ -17,6 +17,7 @@ import {
   DivisionsDto,
   FeesDto,
   FormDto,
+  LandingDto,
   NumberSchemeDto,
   SettingsDto,
   SurveyDto,
@@ -205,5 +206,59 @@ export class EventConfigController {
     @Param('eventId', ParseUUIDPipe) e: string,
   ) {
     return this.config.getFeedback(o, e);
+  }
+
+  /** Landing page template and customisation (GA-074). Needs events.read to see it, events.write to change it. */
+  @RequirePermission('events.read')
+  @Get('landing')
+  getLanding(
+    @Param('organizerId', ParseUUIDPipe) o: string,
+    @Param('eventId', ParseUUIDPipe) e: string,
+  ) {
+    return this.config.getLanding(o, e);
+  }
+
+  @RequirePermission('events.write')
+  @Put('landing')
+  putLanding(
+    @Param('organizerId', ParseUUIDPipe) o: string,
+    @Param('eventId', ParseUUIDPipe) e: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: LandingDto,
+  ) {
+    return this.config.putLanding(o, e, user.id, dto);
+  }
+
+  /** A/B test totals of this event's landing page. */
+  @RequirePermission('events.read')
+  @Get('landing/results')
+  getLandingResults(
+    @Param('organizerId', ParseUUIDPipe) o: string,
+    @Param('eventId', ParseUUIDPipe) e: string,
+  ) {
+    return this.config.getLandingResults(o, e);
+  }
+}
+
+/** The default landing page style for every event of one organiser (GA-074 phase 2). */
+@Controller('organiser/:organizerId')
+@UseGuards(SupabaseAuthGuard, OrganiserManagerGuard)
+export class LandingDefaultsController {
+  constructor(private readonly config: EventConfigService) {}
+
+  @RequirePermission('events.read')
+  @Get('landing-defaults')
+  getDefaults(@Param('organizerId', ParseUUIDPipe) o: string) {
+    return this.config.getLandingDefaults(o);
+  }
+
+  @RequirePermission('events.write')
+  @Put('landing-defaults')
+  putDefaults(
+    @Param('organizerId', ParseUUIDPipe) o: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: LandingDto,
+  ) {
+    return this.config.putLandingDefaults(o, user.id, dto);
   }
 }

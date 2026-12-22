@@ -6,3 +6,10 @@ export class TrackClickDto {
   @IsUUID() eventId!: string;
   @IsIn(CLICK_KINDS) kind!: string;
 }
+
+/** Body of the A/B counter. No visitor id of any kind. */
+export class TrackExperimentDto {
+  @IsUUID() eventId!: string;
+  @IsIn(['a', 'b']) variant!: string;
+  @IsIn(['view', 'register']) kind!: string;
+}

@@ -261,6 +261,25 @@ describe('EventsService.findDetails jsonb sections (GA-071)', () => {
     expect(data.inclusion_extras).toBeNull();
   });
 
+  it('exposes landing only when published, null otherwise (GA-074)', async () => {
+    const row = { data: baseRow, error: null };
+    const published = make([row], {
+      event_settings: [{ landing: { status: 'published', template: 'bold' } }],
+    });
+    expect(
+      (await published.service.findDetails(EVENT_ID)).data.landing,
+    ).toMatchObject({
+      template: 'bold',
+      status: 'published',
+    });
+    const draft = make([row], {
+      event_settings: [{ landing: { status: 'draft', template: 'bold' } }],
+    });
+    expect((await draft.service.findDetails(EVENT_ID)).data.landing).toBeNull();
+    const none = make([row]);
+    expect((await none.service.findDetails(EVENT_ID)).data.landing).toBeNull();
+  });
+
   it('retries without the new columns on 42703 and warns once', async () => {
     const { service, eventSelects, warn } = make([
       { data: null, error: missing },

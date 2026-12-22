@@ -150,6 +150,10 @@ export function summarise(tickets: InsightTicket[], days: number, now: Date) {
       checkedIn: live.filter((t) => t.status === 'checked_in').length,
       cancelled: tickets.length - live.length,
       revenueInr: paid.reduce((sum, t) => sum + netInr(t), 0),
+      /** Value of unpaid (reserved) entries. Not collected and not a payout claim. */
+      pendingInr: live
+        .filter((t) => PENDING_STATUSES.includes(t.status))
+        .reduce((sum, t) => sum + netInr(t), 0),
     },
     current,
     previous,

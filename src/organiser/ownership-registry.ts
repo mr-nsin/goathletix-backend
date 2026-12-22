@@ -23,6 +23,13 @@ const W = (id: string): OwnershipEntry => ({
 
 export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'AuditLogController.list': tenant('AuditLogController.list'),
+  'DomainsController.list': {
+    organizerOnly:
+      'lists this organiser domains; the path has no id but :organizerId',
+  },
+  'DomainsController.add': tenant('DomainsController.add'),
+  'DomainsController.check': tenant('DomainsController.check'),
+  'DomainsController.remove': tenant('DomainsController.remove'),
   'CertificatesController.update': tenant('CertificatesController.update'),
   'CertificatesController.issue': tenant('CertificatesController.issue'),
   'CommunicationsController.preview': tenant(
@@ -171,6 +178,25 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'EventConfigController.getFeedback': {
     spec: 'event-config/event-config.service.spec.ts',
     test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.getLanding': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.putLanding': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'EventConfigController.getLandingResults': {
+    spec: 'event-config/event-config.service.spec.ts',
+    test: 'returns 404 for every method when the event is not the organiser',
+  },
+  'LandingDefaultsController.getDefaults': {
+    organizerOnly:
+      'reads this organiser own default; the path has no id but :organizerId',
+  },
+  'LandingDefaultsController.putDefaults': {
+    organizerOnly: 'writes this organiser own default; the body carries no ids',
   },
   'EventConfigController.getFees': {
     spec: 'event-config/event-config.service.spec.ts',

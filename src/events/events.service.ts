@@ -7,6 +7,7 @@ import {
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from '../supabase.service';
 import { isMissingColumn } from '../organiser/event-page/event-page.logic';
+import { publishedLandingOrNull } from '../organiser/event-config/landing';
 import { normaliseConfirmationTemplate } from '../organiser/event-config/confirmation-template';
 import { cleanColour } from '../organiser/workspace/workspace.logic';
 import { sanitiseTabBody } from '../organiser/event-config/sanitise';
@@ -1009,6 +1010,8 @@ export class EventsService {
       divisionRows,
       surveyRows,
       settingsRows,
+      landingRows,
+      landingDefaultRows,
     ] = await Promise.all([
       Promise.resolve(
         client
@@ -1156,6 +1159,24 @@ export class EventsService {
             .from('event_settings')
             .select('confirmation_template')
             .eq('event_id', id),
+      ),
+      // Landing page config (GA-074). Its own query, so a missing `landing` column (pending SQL) only turns this off.
+      this.safeChildRows<{ landing: unknown }>(
+        'findDetails:event_settings.landing',
+        () =>
+          client.from('event_settings').select('landing').eq('event_id', id),
+      ),
+      // The organiser's default style, inherited when the event has no published page of its own.
+      this.safeChildRows<{ landing_defaults: unknown }>(
+        'findDetails:organizers.landing_defaults',
+        () =>
+          client
+            .from('organizers')
+            .select('landing_defaults')
+            .eq(
+              'id',
+              (row as unknown as { organizer_id: string }).organizer_id,
+            ),
       ),
     ]);
 
@@ -1305,6 +1326,10 @@ export class EventsService {
         confirmation_template: normaliseConfirmationTemplate(
           settingsRows[0]?.confirmation_template,
         ),
+        // Only a published, valid config is exposed; null means the Classic page.
+        landing:
+          publishedLandingOrNull(landingRows[0]?.landing) ??
+          publishedLandingOrNull(landingDefaultRows[0]?.landing_defaults),
       },
     };
   }

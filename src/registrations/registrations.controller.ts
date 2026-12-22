@@ -44,7 +44,7 @@ export const FEEDBACK_PER_MINUTE = 20;
 export class BookingFeedbackController {
   constructor(private readonly feedback: BookingFeedbackService) {}
 
-  /** One 1-5 rating and an optional short comment for a ticket made in the last 7 days. Never blocks a booking: failures answer `{ saved: false }`. */
+  /** One 1-10 rating, optional tags and a short comment for a ticket made in the last 7 days. Never blocks a booking: failures answer `{ saved: false }`. */
   @Post('feedback')
   @HttpCode(200)
   @UseGuards(PublicThrottleGuard)
