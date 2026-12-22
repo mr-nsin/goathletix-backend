@@ -13,14 +13,21 @@ import type {
   OverviewQueryDto,
   ParticipantFilter,
   ParticipantsQueryDto,
+  StatsQueryDto,
   UpdateParticipantDto,
 } from './dto/ops.dto';
 import {
   PAID_STATUSES,
   PENDING_STATUSES,
   summarise,
+  summariseStats,
   type InsightTicket,
+  type StatsTicket,
 } from './organiser-participants.logic';
+import { pageAll } from './growth/growth.shared';
+
+const STATS_COLUMNS =
+  'status, price_inr, discount_inr, bib_number, created_at, event_categories(label), events!inner(organizer_id)';
 
 export const LIST_COLUMNS =
   'id, event_id, attendee_name, attendee_email, attendee_phone, attendee_gender, attendee_birth_year, bib_number, status, price_inr, discount_inr, checked_in_at, created_at, form_answers, event_categories(label), events!inner(event_name, organizer_id)';
@@ -171,6 +178,26 @@ export class OrganiserParticipantsService {
       out.set(a.ticket_id, m);
     }
     return out;
+  }
+
+  /** Counts and mixes across every entry of the organiser (or one event), not just the visible page. */
+  async stats(organizerId: string, query: StatsQueryDto) {
+    const { rows } = await pageAll<StatsTicket>(
+      this.logger,
+      'load participant figures',
+      (from, to) => {
+        let request = this.supabase.client
+          .from('tickets')
+          .select(STATS_COLUMNS)
+          .eq('events.organizer_id', organizerId);
+        if (query.eventId) request = request.eq('event_id', query.eventId);
+        return request
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to);
+      },
+    );
+    return summariseStats(rows);
   }
 
   async overview(organizerId: string, query: OverviewQueryDto) {

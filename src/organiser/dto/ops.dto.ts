@@ -38,6 +38,10 @@ export class OverviewQueryDto {
   @Optional() @Type(() => Number) @IsInt() @Min(7) @Max(180) days?: number;
 }
 
+export class StatsQueryDto {
+  @Optional() @IsUUID() eventId?: string;
+}
+
 export class UpdateParticipantDto {
   /** Null clears the bib. */
   @ValidateIf((_, value) => value !== undefined && value !== null)

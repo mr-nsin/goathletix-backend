@@ -16,6 +16,7 @@ import {
   CreateCouponDto,
   OverviewQueryDto,
   ParticipantsQueryDto,
+  StatsQueryDto,
   UpdateCouponDto,
   UpdateParticipantDto,
 } from './dto/ops.dto';
@@ -49,6 +50,16 @@ export class OrganiserOpsController {
     @Query() query: ParticipantsQueryDto,
   ) {
     return this.participants.list(organizerId, query);
+  }
+
+  // Declared before participants/:ticketId so "stats" is never read as an id.
+  @RequirePermission('participants.read')
+  @Get('participants/stats')
+  stats(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Query() query: StatsQueryDto,
+  ) {
+    return this.participants.stats(organizerId, query);
   }
 
   @RequirePermission('participants.write')

@@ -242,6 +242,12 @@ const CASES: Case[] = [
       new OrganiserParticipantsService(s).list(ORG, dto({ eventId: EVT })),
   },
   {
+    id: 'OrganiserOpsController.stats',
+    kind: 'scoped',
+    run: (s) =>
+      new OrganiserParticipantsService(s).stats(ORG, dto({ eventId: EVT })),
+  },
+  {
     id: 'OrganiserOpsController.overview',
     kind: 'scoped',
     run: (s) =>

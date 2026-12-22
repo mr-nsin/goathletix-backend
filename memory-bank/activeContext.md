@@ -293,3 +293,11 @@ this file must stay short enough to read every session. Append historical narrat
 ## 2026-12-22 — SQL state update
 - **Applied by owner 2026-12-22:** supabase/pending/20261221000003_growth_tools.sql and supabase/pending/20261221000004_workspace_tasks_bin_branding.sql. Growth tools (tracking links, lucky draw, orders.source_code) and workspace tools (organiser_tasks, events.deleted_at, organizers.brand_color) are now live; the "not set up yet" notices on Insights/Campaigns/Affiliates/Referrals/Lucky draw and Task manager/Recycle bin/Branding should clear.
 - **Still not applied:** 20261222000001 (tickets.transferred_at), 20261222000002 (assign_bibs + KYC needs_more_info), 20261222000003 (results, waitlist, teams), 20261222000004 (api keys).
+
+## 2026-12-22 — Participants redesign, loader kit, admin plan
+- **Built, in this commit:** Participants stat strip (5 tiles that filter the list), registrations-by-day chart, ticket-type donut, count pills with Clear filters and a Comfortable/Compact toggle, backed by `GET organiser/:organizerId/participants/stats`; shared loader kit `src/components/hub/loaders.tsx` (SkeletonBlock/Rows/Cards, HubLoader, ChartSkeleton, QueryBoundary) on about 25 screens; workspace splash fade-out.
+- **Where it shows:** the stat strip and charts render only for a signed-in live organiser (`LiveSwitch` maps `registrations` to `Participants.tsx`). The demo workspace still shows the older `ParticipantsManager` in `OrganiserPages.tsx`. Rendered through a temporary route (since deleted) in the demo source at 375/768/1440/1920, light and dark: 0 overflow, and the layout looks right. Real-account rendering: not checked.
+- **Known gap:** four row-select checkboxes are flagged as tiny controls at 375 (pre-existing style). Skeleton and splash animations judged from code only.
+- **Audit note:** `/organiser/participants` is not a route. The real path is `/organiser/registrations`.
+- **STAFF_USER_IDS facts:** see GA-073. Needs two or more distinct staff ids for the two-person PAN reveal; read at backend start.
+- **New note:** `04 Delivery/GA-073-admin-console.md` (platform admin dashboard for events, organisers, sellers, coaches, academies).

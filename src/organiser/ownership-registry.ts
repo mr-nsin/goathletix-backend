@@ -67,6 +67,7 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   ),
   'OrganiserOpsController.overview': tenant('OrganiserOpsController.overview'),
   'OrganiserOpsController.list': tenant('OrganiserOpsController.list'),
+  'OrganiserOpsController.stats': tenant('OrganiserOpsController.stats'),
   'OrganiserOpsController.update': tenant('OrganiserOpsController.update'),
   'OrganiserOpsController.assignBibs': tenant(
     'OrganiserOpsController.assignBibs',
