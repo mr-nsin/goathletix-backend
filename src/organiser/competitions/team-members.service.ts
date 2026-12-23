@@ -8,7 +8,8 @@ import {
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
 import { assertEvent, failWith, isMissing } from '../growth/growth.shared';
-import { AddTeamMemberDto } from './competitions.dto';
+import { writeAudit } from '../verification/audit-log';
+import { AddTeamMemberDto, UpdateTeamMemberDto } from './competitions.dto';
 
 const MEMBER_COLUMNS =
   'id, event_id, ticket_id, member_name, age, gender, bib, position, created_at';
@@ -133,6 +134,72 @@ export class TeamMembersService {
       })),
       setup_needed: false,
     };
+  }
+
+  /** Organiser correction of one roster entry on their own event. */
+  async updateForOrganiser(
+    organizerId: string,
+    userId: string,
+    eventId: string,
+    memberId: string,
+    dto: UpdateTeamMemberDto,
+  ) {
+    await assertEvent(this.supabase, this.logger, organizerId, eventId);
+    const patch: Record<string, string | number | null> = {};
+    if (dto.memberName !== undefined) patch.member_name = dto.memberName.trim();
+    if (dto.age !== undefined) patch.age = dto.age;
+    if (dto.gender !== undefined) patch.gender = dto.gender?.trim() || null;
+    if (dto.bib !== undefined) patch.bib = dto.bib?.trim() || null;
+    if (dto.position !== undefined)
+      patch.position = dto.position?.trim() || null;
+    const fields = Object.keys(patch);
+    if (fields.length === 0) throw new BadRequestException('Nothing to change');
+
+    const { data: member, error: readError } = await this.supabase.client
+      .from('team_members')
+      .select('ticket_id')
+      .eq('id', memberId)
+      .eq('event_id', eventId)
+      .maybeSingle<{ ticket_id: string }>();
+    if (readError) failWith(this.logger, 'load the team member', readError);
+    if (!member) throw new NotFoundException('Team member not found');
+    if (dto.memberName !== undefined) {
+      const name = dto.memberName.trim().toLowerCase();
+      const others = await this.rows(member.ticket_id);
+      if (
+        others.some(
+          (m) =>
+            m.id !== memberId && m.member_name.trim().toLowerCase() === name,
+        )
+      )
+        throw new ConflictException('That person is already on this team');
+    }
+
+    const { data, error } = await this.supabase.client
+      .from('team_members')
+      .update(patch)
+      .eq('id', memberId)
+      .eq('event_id', eventId)
+      .select(MEMBER_COLUMNS);
+    if (error) {
+      if (error.code === '23505')
+        throw new ConflictException('That person is already on this team');
+      failWith(this.logger, 'save the team member', error);
+    }
+    const saved = (data ?? []) as unknown[];
+    if (saved.length === 0)
+      throw new NotFoundException('Team member not found');
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId,
+      actorUserId: userId,
+      action: 'team_member.update',
+      entityType: 'team_member',
+      entityId: memberId,
+      summary: 'Edited one team member',
+      changes: { fields },
+    });
+    return saved[0];
   }
 
   private async rows(ticketId: string) {

@@ -39,6 +39,22 @@ describe('competitions tenant isolation', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('OrganiserCompetitionsController.updateResult refuses an event owned by someone else', async () => {
+    const svc = new ResultsService(fakeSupabase());
+    await expect(
+      svc.update(ORG_A, 'user-a', EVENT_OF_B, RESULT, { bib: '1' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('OrganiserCompetitionsController.updateTeamMember refuses an event owned by someone else', async () => {
+    const svc = new TeamMembersService(fakeSupabase());
+    await expect(
+      svc.updateForOrganiser(ORG_A, 'user-a', EVENT_OF_B, ENTRY, {
+        position: 'x',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('OrganiserCompetitionsController.deleteResult refuses an event owned by someone else', async () => {
     const svc = new ResultsService(fakeSupabase());
     await expect(

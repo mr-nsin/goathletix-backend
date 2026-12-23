@@ -43,9 +43,9 @@ Severity: **H** blocks or misleads a first-hour task; **M** weak or inconsistent
 | 17 | `DataTable`, waiver coverage | Plain "Loading ..." text instead of the loader kit | L | `SkeletonBlock` | Fixed |
 | 18 | Live screens using `Status` | Skeleton for loading, but many screens render their own error line without retry (audit log, settlements, redemptions already have "Try again") | L | Checked: those have a retry. No change | Checked |
 | 19 | Participants (live and demo) | Search, view pills, pagination, CSV export and bulk select exist | - | None needed | Checked |
-| 20 | Settings and KYC | "Coming soon" cards: brand name, contact and website editing; documents and staff review; bank verification; notifications; security | M | Honest and still true. Brand and contact editing needs an endpoint | Remaining |
-| 21 | Audit log | "Who" shows the first 8 characters of a user id and the filter wants a raw person id; names are not in the API | M | Needs the audit endpoint to join member names | Remaining |
-| 22 | Results, Waitlist, Teams (demo) | No sample data, only the sign-in explanation | L | Needs demo fixtures in `localStorage ga.demo.v1` | Remaining |
+| 20 | Settings and KYC | "Coming soon" cards: brand name, contact and website editing; documents and staff review; bank verification; notifications; security | M | Brand name, contact email and phone, and website are editable (`GET`/`PATCH organiser/:organizerId/profile`, settings.read / settings.write, audited with old and new name). The other cards stay | Fixed (brand and contact); rest Remaining |
+| 21 | Audit log | "Who" shows the first 8 characters of a user id and the filter wants a raw person id; names are not in the API | M | The audit endpoint adds `actor_name` (display name only, short id as fallback); `GET audit-log/people` feeds a named person picker | Fixed |
+| 22 | Results, Waitlist, Teams (demo) | No sample data, only the sign-in explanation | L | Sample data behind `demoSource.api` (`lib/organiser/demoCompetitions.ts`); in memory, resets on reload like the other sample data; sidebar says Sample | Fixed |
 | 23 | Add-ons | Sell extras to participants | - | Provider and payments dependent | Remaining |
 | 24 | Payouts, Settlements | "Payout runs are not enabled yet" | - | Payments provider | Remaining |
 | 25 | Communicate | Messages are queued, nothing is sent | - | Email, SMS, WhatsApp providers | Remaining |
@@ -54,12 +54,18 @@ Severity: **H** blocks or misleads a first-hour task; **M** weak or inconsistent
 | 28 | Landing page, custom domains | Not an organiser page yet | - | GA-074, hosting decision open | Remaining |
 | 29 | Check-in, bib kit, medals | Offline-first desk exists; no scanner hardware test possible here | - | Needs a device test | Remaining |
 | 31 | Coupons (sample workspace) | At 1440 the Code column collapsed, so codes broke one letter per line | M | Code cell has a minimum width and does not wrap (`CouponPages.tsx`); re-rendered, fixed | Fixed |
-| 30 | Team roster, Results | Read only; no edit of a single row or member | L | New endpoints | Remaining |
+| 30 | Team roster, Results | Read only; no edit of a single row or member | L | `PATCH .../results/:resultId` and `.../team-rosters/:memberId` (participants.write, audited) with edit dialogs | Fixed |
 
-Counts (31 rows): High 4, all fixed. Medium 12: 10 fixed, 2 remaining (rows 20, 21). Low 7: 6 fixed, 1 remaining (row 30). Row 22 is Low and remaining. 8 rows are provider-bound, locked or checked-only (18, 19, 23 to 29).
+Counts (31 rows): High 4, all fixed. Medium 12: all fixed (row 20 for brand and contact only). Low 7: all fixed. 8 rows are provider-bound, locked or checked-only (18, 19, 23 to 29).
+
+## Second pass (2026-12-23)
+
+Rows 20, 21, 22 and 30 done, plus a print stylesheet for the Wallet confirmation's "Save ticket". No new SQL. A rename leaves the slug and verification status as they are; whether a verified organiser may rename freely is an owner decision (today: allowed, audited). Contact email and phone live on the publicly readable `organizers` row, and the form says they may be shown to the public.
 
 ## Not checked
 
 - Signed-in live rendering of every screen above: no organiser session in this environment. Live screens were read from code and type-checked only.
 - Event workspace tabs (Reports, Waitlist, Results, Teams) are live only; the sample workspace has its own `EventWorkspace` and does not show them.
 - Role gating was verified by reading and unit tests on `canSee`; it was not exercised with a real viewer or finance account.
+- Second pass, rendered: only `/organiser/results`, `/waitlist`, `/teams` in the sample workspace, light theme, 375 (read) and 768 (captured, not read). Not rendered: 1440, 1920, dark theme, the edit dialogs, the Settings brand card and the audit person picker (the dev server did not compile the temporary QA page in time).
+- Second pass, print: checked with a static copy of the Wallet markup and the real stylesheet (Edge print-to-pdf, clean one-page ticket), not with the running app; the other confirmation looks were not print-checked.

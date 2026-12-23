@@ -251,4 +251,8 @@ export class LandingDto {
   @IsOptional() @IsObject() cta?: Record<string, unknown>;
   @IsOptional() @IsObject() footer?: Record<string, unknown>;
   @IsOptional() @IsObject() experiment?: Record<string, unknown>;
+  @IsOptional() @IsObject() labels?: Record<string, unknown>;
+  @IsOptional() @IsArray() @ArrayMaxSize(40) menuHidden?: unknown[];
+  @IsOptional() @IsArray() @ArrayMaxSize(8) blocks?: unknown[];
+  @IsOptional() @IsArray() @ArrayMaxSize(3) pages?: unknown[];
 }

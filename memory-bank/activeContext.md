@@ -4,6 +4,12 @@
 code. It is deliberately short. Keep it that way: it is loaded every session, so every line costs
 context. Detail belongs in the linked notes, not here.
 
+## Update 2026-12-23 (GA-074 website builder and custom domains)
+Built, uncommitted: added sections, extra pages, menu labels, hero picture link; CORS for verified domains; organiser bar on custom hosts; sitemap; DNS re-check on open; A/B restarts on a new version B; Overview probes up to 60 upcoming events. Owner applied 20261224000003 and 20261226000001/2 on 2026-12-23. To apply: `supabase/pending/20261228000001_landing_content_size.sql`. Details in the GA-074 note.
+
+## Update 2026-12-23 (GA-072 second pass)
+Built, uncommitted: organiser `GET/PATCH .../profile` (brand name, contact, website; branding rename now audits old and new name too), audit log actor names and `GET .../audit-log/people`, `PATCH` for one result row and one roster member, sample data for Results/Waitlist/Teams, Wallet ticket print CSS. No SQL. Signed-in live rendering not checked. Open owner decision: may a verified organiser rename freely (today yes, audited). Status per row in the GA-072 audit note.
+
 ## Update 2026-12-16
 Branch `codex/ga-071-organiser-feature-parity`: organiser API modules for GA-071 are in `src/organiser/` (see `progress.md`). Migrations 0030-0042 are not confirmed applied; the sections below predate this work.
 
@@ -351,3 +357,11 @@ this file must stay short enough to read every session. Append historical narrat
 - Env for custom domains: PLATFORM_HOSTS, CUSTOM_DOMAIN_TARGET, NEXT_PUBLIC_PLATFORM_HOSTS; each custom origin also needs CORS_ORIGINS. Hosting/certificate provider not chosen.
 - **Next:** seller dashboard phase 1 (GA-075; an earlier agent was stopped before writing anything), then coach/academy, then admin (GA-073).
 - Checks: backend tsc clean, jest 63/1004; frontend tsc clean, eslint 0 errors, vitest 45/412. Signed-in live rendering not checked.
+
+## 2026-12-22 — GA-075 seller dashboard phase 1 (uncommitted)
+- **Built:** `src/seller/` (SellerModule in app.module.ts): guard by `sellers.owner_id` / `seller_members` (owner, manager = club_role admin, staff = member; strangers get 404), permission map, products CRUD + submit + archive, variants and stock, overview, orders/returns/reviews/payouts/team reads, profile. Frontend `src/lib/seller/*` + `src/components/portal/seller/*`; shell and role guard have a small seller branch.
+- **Fact:** the product/seller guard triggers do not protect service-role writes (`is_staff_session()` is true for service_role), so the API enforces "never self-approve" and "price/photo edits re-enter review" itself.
+- **Live DB (read-only check):** all marketplace tables exist and are empty. No stores yet, so live rendering was never seen; only specs cover it.
+- **Pending SQL, NOT APPLIED:** `20261225000001_seller_dashboard.sql` (`sellers.banner_url`, `seller_audit_log`). Without it the banner is not saved and seller changes are not audited (one log warning).
+- **Out:** payments, shipping, email/WhatsApp, uploads, KYC submit, team invites, return replies. Note: `04 Delivery/GA-075-seller-dashboard.md`.
+

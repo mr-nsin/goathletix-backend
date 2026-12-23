@@ -48,7 +48,7 @@ const COLUMNS =
 export const CLAIM_TTL_MS = 72 * 60 * 60 * 1000;
 export const MAX_DOMAINS_PER_ORGANISER = 10;
 export const CHECK_GAP_MS = 30_000;
-const LIVE_STATUSES = ['verified', 'active'];
+export const LIVE_STATUSES = ['verified', 'active'];
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -358,6 +358,33 @@ export class DomainsService {
       slug: row.organizer?.slug ?? null,
       eventId: row.event_id,
     };
+  }
+
+  /** Organisers whose public page has at least one public published event, for the sitemap. */
+  async organiserSlugs() {
+    const slugs = new Set<string>();
+    const size = 1000;
+    for (let page = 0; page < 20; page += 1) {
+      const { data, error } = await this.supabase.client
+        .from('events')
+        .select('organizer:organizers!inner(slug)')
+        .eq('visibility', 'public')
+        .eq('publication_status', 'published')
+        .is('deleted_at', null)
+        .order('id', { ascending: true })
+        .range(page * size, page * size + size - 1);
+      if (error) {
+        if (isMissing(error)) break;
+        failWith(this.logger, 'list the organisers', error);
+      }
+      const rows = typed<{ organizer: { slug: string | null } | null }[]>(
+        data ?? [],
+      );
+      for (const row of rows)
+        if (row.organizer?.slug) slugs.add(row.organizer.slug);
+      if (rows.length < size) break;
+    }
+    return { slugs: [...slugs].sort() };
   }
 
   /** The minimal organiser page shown at the root of an organiser domain: name, logo, upcoming published events. */

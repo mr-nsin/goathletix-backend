@@ -12,6 +12,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -38,6 +39,33 @@ export class UploadResultsDto {
   @ValidateNested({ each: true })
   @Type(() => ResultRowDto)
   rows!: ResultRowDto[];
+}
+
+/** One row, edited by hand. A field that is absent is left alone; '' clears bib and category, null clears the time. */
+export class UpdateResultDto {
+  @IsOptional() @trim() @IsString() @MaxLength(20) bib?: string;
+  @ValidateIf((_, v) => v !== undefined)
+  @trim()
+  @IsString()
+  @Length(1, 160)
+  attendeeName?: string;
+  @IsOptional() @trim() @IsString() @MaxLength(120) category?: string;
+  @IsOptional() @IsInt() @Min(0) finishTimeMs?: number | null;
+  @ValidateIf((_, v) => v !== undefined)
+  @IsIn(RESULT_STATUSES)
+  status?: ResultStatus;
+}
+
+export class UpdateTeamMemberDto {
+  @ValidateIf((_, v) => v !== undefined)
+  @trim()
+  @IsString()
+  @Length(1, 120)
+  memberName?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(120) age?: number | null;
+  @IsOptional() @trim() @IsString() @MaxLength(20) gender?: string;
+  @IsOptional() @trim() @IsString() @MaxLength(20) bib?: string;
+  @IsOptional() @trim() @IsString() @MaxLength(80) position?: string;
 }
 
 export class ListResultsQueryDto {

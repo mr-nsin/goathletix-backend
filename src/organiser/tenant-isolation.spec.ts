@@ -695,6 +695,11 @@ const CASES: Case[] = [
     kind: 'scoped',
     run: (s) => new AuditLogService(s).list(ORG, dto({ eventId: EVT })),
   },
+  {
+    id: 'AuditLogController.people',
+    kind: 'scoped',
+    run: (s) => new AuditLogService(s).people(ORG),
+  },
   // ---- platform: api keys (revoke uses a keyId that might belong to another organiser)
   {
     id: 'PlatformController.revokeApiKey',

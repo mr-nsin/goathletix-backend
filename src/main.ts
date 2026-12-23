@@ -16,7 +16,8 @@ import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import { setGlobalDispatcher, ProxyAgent } from 'undici';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { buildCorsOptions } from './common/security/cors';
+import { buildCorsDelegate } from './common/security/cors';
+import { VerifiedOrigins } from './organiser/domains/verified-origins';
 import { requestIdMiddleware } from './common/security/request-id';
 import { securityHeadersMiddleware } from './common/security/security-headers.middleware';
 
@@ -67,8 +68,11 @@ async function bootstrap() {
   app.disable('x-powered-by');
   app.use(requestIdMiddleware);
   app.use(securityHeadersMiddleware);
-  // Allowlist from CORS_ORIGINS; unknown origins get no CORS headers.
-  app.enableCors(buildCorsOptions());
+  // Allowlist from CORS_ORIGINS, plus verified organiser domains on public routes only.
+  // Unknown origins get no CORS headers.
+  app.enableCors(
+    buildCorsDelegate(process.env, app.get(VerifiedOrigins).isVerified),
+  );
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
   await app.listen(process.env.PORT ?? 3000);
 }

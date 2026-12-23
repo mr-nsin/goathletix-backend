@@ -10,6 +10,7 @@ import {
   PublicDomainsController,
 } from './domains.controller';
 import { DomainsService } from './domains.service';
+import { VerifiedOrigins } from './verified-origins';
 
 /** Organiser custom domains (GA-074 phase 3). */
 @Module({
@@ -17,6 +18,7 @@ import { DomainsService } from './domains.service';
   controllers: [DomainsController, PublicDomainsController],
   providers: [
     DomainsService,
+    VerifiedOrigins,
     OrganiserManagerGuard,
     {
       provide: DNS_RESOLVER,

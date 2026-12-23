@@ -1,10 +1,17 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
 import { assertEvent, failWith, isMissing } from '../growth/growth.shared';
 import { writeAudit } from '../verification/audit-log';
 import {
   ListResultsQueryDto,
   ResultRowDto,
+  UpdateResultDto,
   UploadResultsDto,
 } from './competitions.dto';
 import { normaliseResultRow } from './competitions.logic';
@@ -112,6 +119,72 @@ export class ResultsService {
       summary: `Uploaded ${inserted.length} result rows (${matched} matched)`,
     });
     return { data: inserted, matched };
+  }
+
+  async update(
+    organizerId: string,
+    userId: string,
+    eventId: string,
+    resultId: string,
+    dto: UpdateResultDto,
+  ) {
+    await assertEvent(this.supabase, this.logger, organizerId, eventId);
+    const patch: Record<string, string | number | null> = {};
+    if (dto.bib !== undefined) patch.bib = dto.bib?.trim() || null;
+    if (dto.attendeeName !== undefined)
+      patch.attendee_name = dto.attendeeName.trim();
+    if (dto.category !== undefined)
+      patch.category = dto.category?.trim() || null;
+    if (dto.finishTimeMs !== undefined) patch.finish_time_ms = dto.finishTimeMs;
+    if (dto.status !== undefined) patch.status = dto.status;
+    const fields = Object.keys(patch);
+    if (fields.length === 0) throw new BadRequestException('Nothing to change');
+
+    // A corrected bib or name is matched to a ticket again, the same way an upload is.
+    if ('bib' in patch || 'attendee_name' in patch) {
+      const { data: current, error: readError } = await this.supabase.client
+        .from('events_results')
+        .select('bib, attendee_name')
+        .eq('id', resultId)
+        .eq('event_id', eventId)
+        .maybeSingle<{ bib: string | null; attendee_name: string }>();
+      if (readError) failWith(this.logger, 'load the result', readError);
+      if (!current) throw new NotFoundException('Result not found');
+      const bib = 'bib' in patch ? patch.bib : current.bib;
+      const name = String(patch.attendee_name ?? current.attendee_name)
+        .trim()
+        .toLowerCase();
+      const tickets = await this.loadTickets(eventId);
+      const match =
+        (bib && tickets.find((t) => t.bib_number === bib)) ||
+        tickets.find((t) => t.attendee_name?.trim().toLowerCase() === name);
+      patch.ticket_id = match ? match.id : null;
+    }
+
+    const { data, error } = await this.supabase.client
+      .from('events_results')
+      .update(patch)
+      .eq('id', resultId)
+      .eq('event_id', eventId)
+      .select(RESULT_COLUMNS);
+    if (error) {
+      if (error.code === '23505')
+        throw new ConflictException('Another result already has that bib');
+      failWith(this.logger, 'save the result', error);
+    }
+    const saved = (data ?? []) as unknown[];
+    if (saved.length === 0) throw new NotFoundException('Result not found');
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId,
+      actorUserId: userId,
+      action: 'results.update',
+      entityType: 'result',
+      entityId: resultId,
+      summary: 'Edited one result row',
+      changes: { fields },
+    });
+    return saved[0];
   }
 
   async remove(

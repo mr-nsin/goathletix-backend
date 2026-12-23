@@ -49,6 +49,36 @@ describe('AuditLogService', () => {
     expect(out.data[0].changes).toEqual({ note: 'call [phone]', n: 3 });
   });
 
+  it('adds the actor name, and falls back to none for an email-like name or a system row', async () => {
+    const rows = [
+      { id: 1, actor_kind: 'user', actor_user_id: 'u1' },
+      { id: 2, actor_kind: 'user', actor_user_id: 'u2' },
+      { id: 3, actor_kind: 'system', actor_user_id: null },
+    ];
+    const names = [
+      { id: 'u1', full_name: 'Asha Rao' },
+      { id: 'u2', full_name: 'x@y.io' },
+    ];
+    const chain = (data: unknown) => {
+      const b: Record<string, unknown> = {
+        then: (done: (r: unknown) => unknown) =>
+          Promise.resolve({ data, error: null, count: 3 }).then(done),
+      };
+      for (const m of ['select', 'eq', 'order', 'range', 'in', 'limit'])
+        b[m] = () => b;
+      return b;
+    };
+    const service = new AuditLogService({
+      client: {
+        from: (t: string) => chain(t === 'profiles' ? names : rows),
+      },
+    } as unknown as SupabaseService);
+    const out = await service.list(ORG, {});
+    expect(
+      out.data.map((r) => (r as { actor_name: string | null }).actor_name),
+    ).toEqual(['Asha Rao', null, null]);
+  });
+
   it('applies filters', async () => {
     const { service, calls } = build({ data: [], error: null, count: 0 });
     await service.list(ORG, {

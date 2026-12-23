@@ -96,6 +96,13 @@ export class PublicDomainsController {
     return found;
   }
 
+  @Get('organisers')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'public, max-age=3600')
+  organiserSlugs() {
+    return this.domains.organiserSlugs();
+  }
+
   @Get('organisers/:slug')
   @Throttle({ default: { limit: 300, ttl: 60_000 } })
   @Header('Cache-Control', 'public, max-age=60')

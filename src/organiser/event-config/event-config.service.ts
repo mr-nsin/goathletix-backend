@@ -30,7 +30,15 @@ import {
   publishedLandingOrNull,
 } from './landing';
 import { writeAudit } from '../verification/audit-log';
-import { sumExperiment, type ExperimentResults } from './landing-experiment';
+import { istToday } from '../event-lifecycle.logic';
+import {
+  experimentKey,
+  readBase,
+  sinceBase,
+  sumExperiment,
+  type ExperimentBase,
+  type ExperimentResults,
+} from './landing-experiment';
 import {
   CONFIRMATION_TEMPLATES,
   loadConfirmationStyles,
@@ -57,6 +65,12 @@ export interface LandingAnswer {
 }
 
 const BAD_INPUT_CODES = new Set(['23514', '23505', '23502', '22P02', '23503']);
+const CHECK_VIOLATION = '23514';
+/** The column still has its 8 KB check until pending SQL 20261228000001 is applied. */
+const tooLargeForDatabase = () =>
+  new BadRequestException(
+    'This page is too large to save until a database update is applied. Shorten some text or remove a section.',
+  );
 
 const SETTINGS_DEFAULTS: Row = {
   registration_open: true,
@@ -309,8 +323,14 @@ export class EventConfigService {
     userId: string,
     dto: LandingDto,
   ): Promise<LandingAnswer> {
-    // A/B tests belong to one event, so a default never carries one.
-    const config = this.checkedLanding({ ...dto, experiment: undefined });
+    // A default is a style only: A/B tests, added content and pictures belong to one event.
+    const config = this.checkedLanding({
+      ...dto,
+      hero: dto.hero && { ...dto.hero, imageUrl: undefined },
+      experiment: undefined,
+      blocks: undefined,
+      pages: undefined,
+    });
     const { data, error } = (await this.supabase.client
       .from('organizers')
       .update({ landing_defaults: config })
@@ -323,6 +343,7 @@ export class EventConfigService {
           'Landing pages need a database update first. Nothing was saved.',
         );
       }
+      if (error.code === CHECK_VIOLATION) throw tooLargeForDatabase();
       this.fail('put landing defaults', error);
     }
     if (!data) throw new NotFoundException('Organiser not found');
@@ -339,12 +360,36 @@ export class EventConfigService {
     return { landing: config, stored: true, available: true };
   }
 
-  /** A/B test totals for one event. `ready` is false until the counting table exists. */
-  async getLandingResults(
-    organizerId: string,
+  /**
+   * The counts already collected when the current version B was set up, so that changing it starts the
+   * comparison again without deleting anything. Kept while version B is unchanged.
+   */
+  private async experimentBase(
     eventId: string,
-  ): Promise<ExperimentResults> {
-    await this.assertEvent(organizerId, eventId);
+    next: LandingConfig,
+  ): Promise<ExperimentBase | null> {
+    if (!next.experiment) return null;
+    const { data, error } = (await this.supabase.client
+      .from('event_settings')
+      .select('landing')
+      .eq('event_id', eventId)
+      .maybeSingle()) as Res<{ landing: unknown } | null>;
+    if (error) return null; // the save itself reports a missing column
+    const previous = data?.landing ? normaliseLanding(data.landing) : null;
+    if (
+      previous &&
+      experimentKey(previous) === experimentKey(next) &&
+      previous.experiment
+    )
+      return readBase(data?.landing);
+    if (!next.experiment.enabled) return readBase(data?.landing);
+    const counts = await this.experimentRows(eventId);
+    if (!counts) return null;
+    return { since: istToday(), ...sumExperiment(counts) };
+  }
+
+  /** null when the counting table is not there. */
+  private async experimentRows(eventId: string): Promise<unknown[] | null> {
     const { data, error } = (await this.supabase.client
       .from('landing_experiment_counts')
       .select('variant, views, register_clicks')
@@ -352,19 +397,38 @@ export class EventConfigService {
       .order('day', { ascending: false })
       .range(0, 999)) as Res<unknown>;
     if (error) {
-      if (isMissingColumn(error) || this.isMissingTable(error)) {
-        return { ready: false, ...sumExperiment([]) };
-      }
+      if (isMissingColumn(error) || this.isMissingTable(error)) return null;
       this.fail('get landing results', error);
     }
-    return { ready: true, ...sumExperiment(data) };
+    return Array.isArray(data) ? (data as unknown[]) : [];
+  }
+
+  /** A/B test totals for one event. `ready` is false until the counting table exists. */
+  async getLandingResults(
+    organizerId: string,
+    eventId: string,
+  ): Promise<ExperimentResults> {
+    await this.assertEvent(organizerId, eventId);
+    const rows = await this.experimentRows(eventId);
+    if (!rows) return { ready: false, ...sumExperiment([]) };
+    const stored = (await this.supabase.client
+      .from('event_settings')
+      .select('landing')
+      .eq('event_id', eventId)
+      .maybeSingle()) as Res<{ landing: unknown } | null>;
+    const base = readBase(stored.data?.landing);
+    const totals = sumExperiment(rows);
+    if (!base) return { ready: true, ...totals };
+    return { ready: true, since: base.since, ...sinceBase(totals, base) };
   }
 
   private checkedLanding(input: Row): LandingConfig {
     const { config, errors } = validateLanding(input);
     if (errors.length) throw new BadRequestException(errors.join('; '));
     if (Buffer.byteLength(JSON.stringify(config), 'utf8') > MAX_LANDING_BYTES) {
-      throw new BadRequestException('Landing page settings are too large');
+      throw new BadRequestException(
+        'Landing page settings are too large. Shorten some text or remove a section.',
+      );
     }
     return config;
   }
@@ -378,10 +442,15 @@ export class EventConfigService {
   ): Promise<{ landing: LandingConfig; stored: boolean; available: boolean }> {
     await this.assertEvent(organizerId, eventId);
     const config = this.checkedLanding({ ...dto });
+    const base = await this.experimentBase(eventId, config);
     const { error } = (await this.supabase.client
       .from('event_settings')
       .upsert(
-        { event_id: eventId, landing: config },
+        // experimentBase sits beside the config: reads drop unknown keys, so it is never sent out.
+        {
+          event_id: eventId,
+          landing: base ? { ...config, experimentBase: base } : config,
+        },
         { onConflict: 'event_id' },
       )
       .select('landing')
@@ -392,6 +461,7 @@ export class EventConfigService {
           'Landing pages need a database update first. Nothing was saved.',
         );
       }
+      if (error.code === CHECK_VIOLATION) throw tooLargeForDatabase();
       this.fail('put landing', error);
     }
     await this.audit(organizerId, eventId, userId, 'landing.update', {

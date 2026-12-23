@@ -12,6 +12,30 @@ Requested by the owner 2026-12-22, modelled on Dukaan (store templates, own doma
 (branded event site on the organiser's domain). An organiser should be able to give an event, or all of their
 events, a branded landing page, pick a starting template, customise it, and serve it from their own domain.
 
+## Status (2026-12-23): website builder, custom-domain finishing (not committed)
+
+The owner applied `20261224000003`, `20261226000001` and `20261226000002` on 2026-12-23 (see `supabase/pending/README.md`), so the
+"NOT APPLIED" notes further down are historical. Nothing was exercised signed-in against the live database.
+
+| Built | Where |
+| --- | --- |
+| Website builder: added sections (text, picture by https link, sponsors, people, questions, video), show/hide/reorder/remove; menu labels renamed or hidden; hero picture by https link; up to 3 extra pages (`/events/<id>/p/<page>`) | both `landing.ts` copies (keep in step), `LandingContentCards`, `LandingBlocks`, `app/events/[id]/p/[page]`. No organiser HTML is ever rendered; https only; 8 sections, 12 entries, 32 KB |
+| CORS for verified custom domains: listed public routes only, no credentials, cached, fails closed | `organiser/domains/verified-origins.ts`, `common/security/cors.ts` |
+| Organiser brand instead of the site header on a custom host; "Powered by GoAthletix" in the footer only | `OrganiserBar`, `SiteChrome`, `useCustomHost`, `useRoutePath`, `custom-host.css` |
+| Sitemap (none existed): home, sports, each `/o/<slug>`; on a custom host only its root | `app/sitemap.ts`, `GET /domains/organisers` |
+| Domains screen re-checks waiting domains when opened (at most 3, not within 30 s) | `DomainsScreen`, `lib/domains/recheck.ts` |
+| A/B results count afresh when version B changes | `event-config.service.ts` (`experimentBase`) |
+
+Needs applying: `supabase/pending/20261228000001_landing_content_size.sql` (raises the 8 KB check to 48 KB). Until then a page with
+a lot of content is refused with a clear 400; smaller pages save.
+
+Still open: certificate and edge attachment (hosting decision); no scheduled DNS re-check; the hero picture is a link, not an upload;
+the sample account's saved config is not applied to `/preview/event/[id]`.
+
+Checked (headless Edge, production build against a stub API, 375/768/1440/1920, light and dark where listed in the report): landing
+editor with A/B card, version A/B preview and date strip; event page, extra page, `/o`, custom host root and event (no console
+errors); seven confirmation looks and the picker. Not checked: a real custom domain, real DNS, a signed-in organiser, video playback.
+
 ## Status (2026-12-24): phase 1 built, not applied
 
 Phase 1 is in the working tree (not committed). What exists:

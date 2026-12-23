@@ -125,6 +125,8 @@ export class BrandingService {
     const wanted = brandingRow(dto);
     if (Object.keys(wanted).length === 0)
       throw new BadRequestException('Nothing to change');
+    const before =
+      wanted.name === undefined ? null : await this.currentName(organizerId);
     const skipped: string[] = [];
     let row = { ...wanted };
     for (const drop of [BRAND, SOCIAL, null]) {
@@ -144,7 +146,12 @@ export class BrandingService {
           entityType: 'organizer',
           entityId: organizerId,
           summary: 'Changed the public branding',
-          changes: { fields: Object.keys(row) },
+          changes: {
+            fields: Object.keys(row),
+            ...(before !== null && before !== row.name
+              ? { name: { from: before, to: row.name } }
+              : {}),
+          },
         });
         return {
           saved: Object.keys(row),
@@ -167,6 +174,16 @@ export class BrandingService {
     throw new BadRequestException(
       'Those fields cannot be saved until the database update is applied',
     );
+  }
+
+  /** The name before a save, for the audit row. A failed read leaves it out rather than blocking the save. */
+  private async currentName(organizerId: string): Promise<string | null> {
+    const { data } = await this.supabase.client
+      .from('organizers')
+      .select('name')
+      .eq('id', organizerId)
+      .maybeSingle<{ name: string }>();
+    return data?.name ?? null;
   }
 
   private fail(action: string, error: DbError): never {

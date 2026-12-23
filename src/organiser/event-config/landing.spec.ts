@@ -185,8 +185,8 @@ describe('public helpers', () => {
     const p = landingRootProps(c);
     expect(p.attrs['data-template']).toBe('bold');
     expect(p.attrs['data-lp-hide']).toContain('faq');
-    expect(p.style['--lp-o-faq']).toBe('1');
-    expect(p.style['--lp-o-about']).toBe('2');
+    expect(p.style['--lp-o-faq']).toBe('100');
+    expect(p.style['--lp-o-about']).toBe('200');
     expect('data-lp-colors' in p.attrs).toBe(true);
     expect('data-lp-colors' in landingRootProps(defaultLanding()).attrs).toBe(
       false,

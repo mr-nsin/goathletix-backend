@@ -52,4 +52,5 @@ PRD-vs-code comparison (13 P0 features: 0 built, 6 partial, 7 not built).
 - [x] [[04 Delivery/GA-039-finish-line-section-with-alerts|GA-039 One finish-line section with alerts (Email or WhatsApp)]] (frontend, 2026-10-17)
 - [ ] [[04 Delivery/GA-074-event-landing-pages-and-custom-domains|GA-074 Event landing page templates, customisation and custom domains]] (planned 2026-12-22; hosting decision needed for domains)
 - [ ] [[04 Delivery/GA-073-admin-console|GA-073 Platform admin console, KYC review folded in, no separate /staff pages]] (planned 2026-12-22)
+- [ ] [[04 Delivery/GA-075-seller-dashboard|GA-075 Seller dashboard phase 1: guarded API, live/demo seam, products, variants, orders, payouts, settings]] (built 2026-12-22, uncommitted; SQL 20261225000001 not applied; payments, shipping, uploads, KYC submit out of scope)
 - [ ] [[04 Delivery/GA-071-organiser-feature-parity|GA-071 Organiser feature parity with Sportifi (demo layer)]] (frontend, phase 0 done, phase 1 next, 2026-12-11)

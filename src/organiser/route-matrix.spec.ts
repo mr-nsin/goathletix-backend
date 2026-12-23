@@ -3,6 +3,7 @@ import * as path from 'path';
 import { enumerateRoutes, type MatrixRoute } from './route-matrix';
 import { OWNERSHIP } from './ownership-registry';
 import { PERMISSIONS } from './permissions';
+import { SELLER_CLASSIFICATION } from '../seller/seller-registry';
 
 /**
  * Tenant-isolation matrix (GA-071 WP12). Every controller under src/ is discovered automatically.
@@ -20,12 +21,13 @@ const isOrganiserRoute = (r: MatrixRoute) =>
 const organiserRoutes = routes.filter(isOrganiserRoute);
 const otherRoutes = routes.filter((r) => !isOrganiserRoute(r));
 
-type Kind = 'public' | 'user' | 'staff' | 'internal';
+type Kind = 'public' | 'user' | 'staff' | 'internal' | 'seller';
 const KIND_GUARD: Record<Kind, string | null> = {
   public: null,
   user: 'SupabaseAuthGuard',
   staff: 'PlatformStaffGuard',
   internal: 'InternalKeyGuard',
+  seller: 'SellerManagerGuard',
 };
 
 /**
@@ -33,6 +35,8 @@ const KIND_GUARD: Record<Kind, string | null> = {
  * token and the public throttle; `user` ones act on the caller's own rows; none may take :organizerId.
  */
 const OTHER: Record<string, { kind: Kind; why: string }> = {
+  // GA-075: the seller dashboard routes are checked in depth by src/seller/seller-routes.spec.ts.
+  ...SELLER_CLASSIFICATION,
   'AppController.getHello': { kind: 'public', why: 'static greeting' },
   'MeController.getMe': { kind: 'user', why: 'the caller own profile' },
   'EventsController.findAll': { kind: 'public', why: 'published events' },
@@ -162,6 +166,10 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
   'PublicDomainsController.resolve': {
     kind: 'public',
     why: 'custom host to organiser and event ids, verified names only; rate limited',
+  },
+  'PublicDomainsController.organiserSlugs': {
+    kind: 'public',
+    why: 'slugs of organisers with public published events, for the sitemap; rate limited',
   },
   'PublicDomainsController.organiserPage': {
     kind: 'public',

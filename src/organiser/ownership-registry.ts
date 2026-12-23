@@ -338,6 +338,13 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'BrandingController.save': {
     organizerOnly: 'updates the organizers row with the id from the route only',
   },
+  'ProfileController.get': {
+    organizerOnly: 'reads the organizers row with the id from the route only',
+  },
+  'ProfileController.save': {
+    organizerOnly: 'updates the organizers row with the id from the route only',
+  },
+  'AuditLogController.people': tenant('AuditLogController.people'),
   // Platform (GA-071 WP?): API keys and participant-hub summary.
   'PlatformController.createApiKey': {
     organizerOnly:
@@ -376,6 +383,14 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'OrganiserCompetitionsController.cancelWaitlist': {
     spec: 'competitions/competitions.tenant.spec.ts',
     test: 'OrganiserCompetitionsController.cancelWaitlist',
+  },
+  'OrganiserCompetitionsController.updateResult': {
+    spec: 'competitions/competitions.tenant.spec.ts',
+    test: 'OrganiserCompetitionsController.updateResult',
+  },
+  'OrganiserCompetitionsController.updateTeamMember': {
+    spec: 'competitions/competitions.tenant.spec.ts',
+    test: 'OrganiserCompetitionsController.updateTeamMember',
   },
   'OrganiserCompetitionsController.teamRosters': {
     spec: 'competitions/competitions.tenant.spec.ts',

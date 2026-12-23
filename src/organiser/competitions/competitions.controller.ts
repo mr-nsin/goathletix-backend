@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -23,6 +24,8 @@ import {
   JoinWaitlistDto,
   ListResultsQueryDto,
   ListWaitlistQueryDto,
+  UpdateResultDto,
+  UpdateTeamMemberDto,
   UploadResultsDto,
 } from './competitions.dto';
 import { ResultsService } from './results.service';
@@ -60,6 +63,18 @@ export class OrganiserCompetitionsController {
     @Body() dto: UploadResultsDto,
   ) {
     return this.results.upload(organizerId, user.id, eventId, dto);
+  }
+
+  @Patch('results/:resultId')
+  @RequirePermission('participants.write')
+  updateResult(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Param('resultId', ParseUUIDPipe) resultId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: UpdateResultDto,
+  ) {
+    return this.results.update(organizerId, user.id, eventId, resultId, dto);
   }
 
   @Delete('results/:resultId')
@@ -116,6 +131,24 @@ export class OrganiserCompetitionsController {
     @Param('eventId', ParseUUIDPipe) eventId: string,
   ) {
     return this.teams.listForOrganiser(organizerId, eventId);
+  }
+
+  @Patch('team-rosters/:memberId')
+  @RequirePermission('participants.write')
+  updateTeamMember(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: UpdateTeamMemberDto,
+  ) {
+    return this.teams.updateForOrganiser(
+      organizerId,
+      user.id,
+      eventId,
+      memberId,
+      dto,
+    );
   }
 }
 
