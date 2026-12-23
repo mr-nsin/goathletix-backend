@@ -16,6 +16,8 @@ PRD-vs-code comparison (13 P0 features: 0 built, 6 partial, 7 not built).
 
 ## Ready
 
+> Statuses of notes older than GA-064 have not been re-checked against the code; several are likely out of date.
+
 - [ ] [[04 Delivery/GA-018-product-reliability-and-ux-roadmap|GA-018 Product reliability and UX roadmap]] — **P0**, roadmap; split before branching. Phase 0 items are hard blockers: backend build fails, `/events` returns 500, two routes 500
 - [ ] [[04 Delivery/GA-000-security-stabilization|GA-000 Security and delivery stabilization]]
 - [ ] [[04 Delivery/GA-016-fixturecalendar-parity|GA-016 Reach fixturecalendar.com structural parity]] — backlog/gap analysis; split before branching. Depends on GA-002, GA-003, GA-008, GA-011
@@ -50,7 +52,8 @@ PRD-vs-code comparison (13 P0 features: 0 built, 6 partial, 7 not built).
 - [x] [[04 Delivery/GA-037-clubs-directions-and-card-system|GA-037 Club directions, guides on the type system]] (frontend, 2026-10-17)
 - [x] [[04 Delivery/GA-038-partners-width-and-page-flow|GA-038 Partners width, athlete strip, page flow]] (frontend, 2026-10-17)
 - [x] [[04 Delivery/GA-039-finish-line-section-with-alerts|GA-039 One finish-line section with alerts (Email or WhatsApp)]] (frontend, 2026-10-17)
-- [ ] [[04 Delivery/GA-074-event-landing-pages-and-custom-domains|GA-074 Event landing page templates, customisation and custom domains]] (planned 2026-12-22; hosting decision needed for domains)
+- [ ] [[04 Delivery/GA-074-event-landing-pages-and-custom-domains|GA-074 Landing pages and custom domains]] (all phases built and pushed 2026-12-23; open: hosting and certificate provider, signed-in testing)
 - [ ] [[04 Delivery/GA-073-admin-console|GA-073 Platform admin console, KYC review folded in, no separate /staff pages]] (planned 2026-12-22)
-- [ ] [[04 Delivery/GA-075-seller-dashboard|GA-075 Seller dashboard phase 1: guarded API, live/demo seam, products, variants, orders, payouts, settings]] (built 2026-12-22, uncommitted; SQL 20261225000001 not applied; payments, shipping, uploads, KYC submit out of scope)
+- [ ] [[04 Delivery/GA-072-organiser-pending-work|GA-072 Organiser pending work]] (**current priority**; remaining list in the note)
+- [ ] [[04 Delivery/GA-075-seller-dashboard|GA-075 Seller dashboard]] (phase 1 built and pushed 2026-12-23, SQL applied; paused until organiser work is finished)
 - [ ] [[04 Delivery/GA-071-organiser-feature-parity|GA-071 Organiser feature parity with Sportifi (demo layer)]] (frontend, phase 0 done, phase 1 next, 2026-12-11)

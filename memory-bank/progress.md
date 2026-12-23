@@ -58,3 +58,12 @@ Branch `codex/ga-071-organiser-feature-parity`. Full list: frontend `docs/22-org
 - [x] Event details endpoint: banner and website URLs, offer value alias, fallback when migration 0026 columns are missing.
 - [ ] Staff role, rate limiting, message delivery provider, `UNSUBSCRIBE_SECRET`.
 - [ ] Confirm migrations 0030-0041 are applied; run the manual PAN clear only under its stated conditions.
+
+## 2026-12-23 — organiser completion, GA-074, GA-075 phase 1
+- Organiser: live Overview (signed-in accounts had been shown sample figures), role gating, profile editing, audit names, row
+  edits, sample data, page redesign with a shared kit, sidebar labels no longer cut off.
+- GA-074: landing templates and editor, organiser page and default style, A/B, custom domains except certificates.
+- Public site: shorter event cards, calendar menu in the icon row, no inner scrollbar on the event page, developer tags removed.
+- GA-075: seller API and screens, phase 1.
+- Not checked: signed-in live screens, real domain, real store.
+

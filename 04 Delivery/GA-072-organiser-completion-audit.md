@@ -1,6 +1,6 @@
 ---
 type: task
-status: in-progress
+status: implemented-pending-review
 owner: discovery-ui
 tags: [ga-072, organiser, audit, completion]
 created: 2026-12-22

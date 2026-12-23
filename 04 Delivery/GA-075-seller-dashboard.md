@@ -1,6 +1,6 @@
 ---
 type: task
-status: in-progress
+status: phase-1-built-awaiting-testing
 owner: seller-dashboard
 tags: [ga-075, seller, marketplace, dashboard]
 created: 2026-12-22

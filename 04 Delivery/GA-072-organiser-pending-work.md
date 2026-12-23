@@ -57,10 +57,31 @@ Contact email and phone are on the publicly readable `organizers` table. A verif
 | --- | --- | --- |
 | Themes, colours, fonts | yes | yes |
 | Reorder and hide sections | yes | yes |
-| Custom sections | yes | queued |
-| Extra pages | paid plans | queued |
-| Menu rename and hide | yes | queued |
+| Custom sections | yes | built |
+| Extra pages | paid plans | built |
+| Menu rename and hide | yes | built |
 | Custom domain | CNAME, subdomain only, certificate on request (3-5 business days) | DNS check built; certificate waits on hosting |
 
 Dukaan connects domains with A records; its help pages do not describe certificates.
 Sources: help.zoho.com/portal/en/kb/backstage (event-custom-domain-mapping, microsite-design), dukaan.help.center articles 1013 and 5164.
+
+## Page design pass (2026-12-23)
+
+Shared kit: `goathletix-frontend/src/components/portal/pagekit/` (stat tiles, charts, pills, search, table), taken from Participants. Committed 2026-12-23.
+
+| Page | What changed | Checked |
+| --- | --- | --- |
+| Participants | now uses the shared kit, same look | sample: all four widths, light and dark |
+| Results, Waitlist, Team rosters | tiles, charts or team cards, search and pills, event picker in header | sample: four widths, light and dark |
+| API keys, Branding, Integrations, Lucky draw | tiles, two-column layouts, card grid | sample: four widths, light and dark; signed-in screens not rendered |
+| Task manager, Social kit, Payouts, Settings profile | tiles, pills, cards; profile in two columns | same |
+| Add-ons, Affiliates, Campaigns, Referrals, Coupons, Audit log, Participant hub, Recycle bin, Reports, War room, Settlements, Insights | stat tiles (truncating tiles replaced), charts where the data supports one | same |
+| Tracking links (signed-in only) | tiles and ranked list | type check only |
+| Race day, Waivers, Events, Forms, Communicate | not changed | not checked |
+
+Checks: `tsc --noEmit` 0 errors; `eslint src/components src/lib` 0 errors (12 warnings); `npm test` 433 passed; viewport audit 0 overflow. Clicks and forms were not exercised by hand.
+
+## Also 2026-12-23
+Sidebar labels shown in full; event page side list without its own scrollbar (two columns); calendar menu (Google, Outlook,
+.ics) beside save and share; shorter event cards; internal notes on homepage section titles replaced with "Sample".
+Participants phone layout fixed. Not checked: dark theme for the event page, cards and calendar menu.
