@@ -12,6 +12,7 @@ import type {
   AssignBibsDto,
   OverviewQueryDto,
   ParticipantFilter,
+  ParticipantSort,
   ParticipantsQueryDto,
   StatsQueryDto,
   UpdateParticipantDto,
@@ -85,6 +86,14 @@ export interface AssignBibsResult {
   unplaced: { ticketId: string; attendeeName: string; reason: string }[];
 }
 
+const SORTS: Record<ParticipantSort, { column: string; ascending: boolean }> = {
+  newest: { column: 'created_at', ascending: false },
+  oldest: { column: 'created_at', ascending: true },
+  name: { column: 'attendee_name', ascending: true },
+  amount_high: { column: 'price_inr', ascending: false },
+  amount_low: { column: 'price_inr', ascending: true },
+};
+
 export const toParticipant = (r: ListRow) => ({
   id: r.id,
   eventId: r.event_id,
@@ -121,6 +130,8 @@ export class OrganiserParticipantsService {
       .select(LIST_COLUMNS, { count: 'exact' })
       .eq('events.organizer_id', organizerId);
     if (query.eventId) request = request.eq('event_id', query.eventId);
+    if (query.categoryId) request = request.eq('category_id', query.categoryId);
+    if (query.gender) request = request.eq('attendee_gender', query.gender);
     if (query.status) {
       request = request.in('status', FILTER_STATUSES[query.status]);
       if (query.status === 'no_bib') request = request.is('bib_number', null);
@@ -134,8 +145,10 @@ export class OrganiserParticipantsService {
           .join(','),
       );
     }
+    const sort = SORTS[query.sort ?? 'newest'];
     const { data, error, count } = await request
-      .order('created_at', { ascending: false })
+      .order(sort.column, { ascending: sort.ascending })
+      .order('id', { ascending: true })
       .range((page - 1) * limit, page * limit - 1);
     if (error) this.fail('list', error);
     const rows: unknown = data ?? [];

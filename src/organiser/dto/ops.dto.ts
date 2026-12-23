@@ -25,8 +25,21 @@ export const PARTICIPANT_FILTERS = [
 ] as const;
 export type ParticipantFilter = (typeof PARTICIPANT_FILTERS)[number];
 
+export const PARTICIPANT_SORTS = [
+  'newest',
+  'oldest',
+  'name',
+  'amount_high',
+  'amount_low',
+] as const;
+export type ParticipantSort = (typeof PARTICIPANT_SORTS)[number];
+
 export class ParticipantsQueryDto {
   @Optional() @IsUUID() eventId?: string;
+  /** One ticket type of an event. */
+  @Optional() @IsUUID() categoryId?: string;
+  @Optional() @IsIn(['male', 'female', 'other']) gender?: string;
+  @Optional() @IsIn(PARTICIPANT_SORTS) sort?: ParticipantSort;
   @Optional() @IsIn(PARTICIPANT_FILTERS) status?: ParticipantFilter;
   @Optional() @IsString() @Length(0, 80) q?: string;
   @Optional() @Type(() => Number) @IsInt() @Min(1) page?: number;
