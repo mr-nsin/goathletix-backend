@@ -72,6 +72,7 @@ const CUSTOM_DOMAIN_ROUTES: readonly [method: string, path: RegExp][] = (
     ['GET', '/unsubscribe/[^/]+'],
     ['GET', '/guest/tickets/[^/]+'],
     ['POST', `/events/${ID}/waitlist`],
+    ['POST', `/events/${ID}/questions`],
     ['POST', '/analytics/(clicks|experiments)'],
     ['POST', '/unsubscribe/[^/]+'],
     ['POST', '/guest/tickets/[^/]+/requests'],

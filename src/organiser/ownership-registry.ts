@@ -396,4 +396,45 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
     spec: 'competitions/competitions.tenant.spec.ts',
     test: 'OrganiserCompetitionsController.teamRosters',
   },
+  'QuestionsController.list': {
+    organizerOnly:
+      'lists this organiser questions; the path has no id but :organizerId',
+  },
+  'QuestionsController.setStatus': tenant('QuestionsController.setStatus'),
+  // GA-076: survey answers and public sign-up forms.
+  'SurveysController.preAnswers': {
+    spec: 'surveys/surveys.service.spec.ts',
+    test: 'SurveysController.preAnswers',
+  },
+  'SurveysController.postResponses': {
+    spec: 'surveys/surveys.service.spec.ts',
+    test: 'SurveysController.postResponses',
+  },
+  'SurveysController.exportPre': {
+    spec: 'surveys/surveys.service.spec.ts',
+    test: 'SurveysController.exportPre',
+  },
+  'SurveysController.exportPost': {
+    spec: 'surveys/surveys.service.spec.ts',
+    test: 'SurveysController.exportPost',
+  },
+  'SurveysController.createLinks': {
+    spec: 'surveys/surveys.service.spec.ts',
+    test: 'SurveysController.createLinks',
+  },
+  'PublicFormsController.list': {
+    organizerOnly: 'lists forms filtered by organizer_id',
+  },
+  'PublicFormsController.save': {
+    spec: 'public-forms/public-forms.service.spec.ts',
+    test: 'PublicFormsController.save',
+  },
+  'PublicFormsController.replies': {
+    spec: 'public-forms/public-forms.service.spec.ts',
+    test: 'PublicFormsController.replies',
+  },
+  'PublicFormsController.exportReplies': {
+    spec: 'public-forms/public-forms.service.spec.ts',
+    test: 'PublicFormsController.exportReplies',
+  },
 };

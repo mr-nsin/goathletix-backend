@@ -49,6 +49,12 @@ export const CLAIM_TTL_MS = 72 * 60 * 60 * 1000;
 export const MAX_DOMAINS_PER_ORGANISER = 10;
 export const CHECK_GAP_MS = 30_000;
 export const LIVE_STATUSES = ['verified', 'active'];
+/** How often the schedule looks again (GA-076). A live domain that just failed once is looked at again sooner. */
+export const RECHECK_LIVE_MS = 24 * 60 * 60 * 1000;
+export const RECHECK_UNPROVEN_MS = 6 * 60 * 60 * 1000;
+export const RECHECK_STRUCK_MS = 60 * 60 * 1000;
+/** A claim never proven is left alone after this long. */
+export const RECHECK_GIVE_UP_MS = 14 * 24 * 60 * 60 * 1000;
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -93,6 +99,8 @@ export class DomainsService {
   private readonly logger = new Logger(DomainsService.name);
   /** At most 10 DNS checks a minute per organiser, whatever the domain. */
   private readonly checks = new SlidingWindowLimiter(10, 60_000);
+  /** Live domains whose last scheduled check found the records wrong. In memory: a restart is lenient, not strict. */
+  private readonly strikes = new Set<string>();
 
   constructor(
     private readonly supabase: SupabaseService,
@@ -250,6 +258,25 @@ export class DomainsService {
     const slot = this.checks.hit(organizerId);
     if (!slot.allowed) throw tooMany(slot.retryAfterSeconds);
 
+    const next = await this.verify(row, false);
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId: next.event_id,
+      actorUserId: userId,
+      action: 'domain.check',
+      entityType: 'domain',
+      entityId: next.id,
+      summary: `Checked DNS for ${next.hostname}: ${next.status}`,
+      changes: { from: row.status, to: next.status },
+    });
+    return this.present(next);
+  }
+
+  /**
+   * One DNS check and its result saved. A scheduled check gives a live domain the benefit of the doubt once:
+   * it goes offline only when two checks in a row find the records wrong.
+   */
+  private async verify(row: DomainRow, scheduled: boolean): Promise<DomainRow> {
     const outcome = await verifyDns(
       this.dns,
       row.hostname,
@@ -262,41 +289,93 @@ export class DomainsService {
       last_checked_at: now,
       updated_at: now,
     };
+    const lapsed =
+      outcome.state !== 'verified' &&
+      !(outcome.state === 'waiting' && outcome.transient);
     if (outcome.state === 'verified') {
       const host = await this.hosting.attach(row.hostname);
       change.status = host.state === 'attached' ? 'active' : 'verified';
       change.verified_at = row.verified_at ?? now;
       change.last_error = null;
+      this.strikes.delete(row.id);
     } else if (outcome.state === 'waiting' && outcome.transient && wasLive) {
       // A resolver hiccup must not take a working domain offline.
+      change.last_error = outcome.reason;
+    } else if (scheduled && wasLive && lapsed && !this.strikes.has(row.id)) {
+      this.strikes.add(row.id);
       change.last_error = outcome.reason;
     } else {
       // Records gone or wrong: the proof has lapsed and the domain stops resolving.
       change.status = outcome.state === 'failed' ? 'failed' : 'verifying';
       change.verified_at = null;
       change.last_error = outcome.reason;
+      this.strikes.delete(row.id);
     }
 
     const { data, error } = await this.supabase.client
       .from('organiser_domains')
       .update(change)
       .eq('id', row.id)
-      .eq('organizer_id', organizerId)
+      .eq('organizer_id', row.organizer_id)
       .select(COLUMNS)
       .single();
     if (error) failWith(this.logger, 'save the check', error);
-    const next = typed<DomainRow>(data);
-    await writeAudit(this.supabase, {
-      organizerId,
-      eventId: next.event_id,
-      actorUserId: userId,
-      action: 'domain.check',
-      entityType: 'domain',
-      entityId: next.id,
-      summary: `Checked DNS for ${next.hostname}: ${next.status}`,
-      changes: { from: row.status, to: next.status },
-    });
-    return this.present(next);
+    return typed<DomainRow>(data);
+  }
+
+  /** Re-checks the domains that are due, oldest first. Returns how many were checked. */
+  async recheckDue(limit = 20, now = Date.now()): Promise<number> {
+    // Without the address domains must point at, every check would fail: leave them all as they are.
+    if (!routingTarget()) return 0;
+    const { data, error } = await this.supabase.client
+      .from('organiser_domains')
+      .select(COLUMNS)
+      .in('status', [...LIVE_STATUSES, 'pending', 'verifying'])
+      .order('last_checked_at', { ascending: true, nullsFirst: true })
+      .range(0, 499);
+    if (error) {
+      if (!isMissing(error))
+        this.logger.warn(`scheduled check: ${error.code ?? 'error'}`);
+      return 0;
+    }
+    const due = typed<DomainRow[]>(data ?? [])
+      .filter((row) => {
+        const live = LIVE_STATUSES.includes(row.status);
+        if (!live && now - Date.parse(row.created_at) > RECHECK_GIVE_UP_MS)
+          return false;
+        const gap = !live
+          ? RECHECK_UNPROVEN_MS
+          : this.strikes.has(row.id)
+            ? RECHECK_STRUCK_MS
+            : RECHECK_LIVE_MS;
+        return (
+          !row.last_checked_at || now - Date.parse(row.last_checked_at) >= gap
+        );
+      })
+      .slice(0, limit);
+    let done = 0;
+    for (const row of due) {
+      try {
+        const next = await this.verify(row, true);
+        done += 1;
+        if (next.status === row.status) continue;
+        await writeAudit(this.supabase, {
+          organizerId: row.organizer_id,
+          eventId: row.event_id,
+          actorUserId: null,
+          action: 'domain.recheck',
+          entityType: 'domain',
+          entityId: row.id,
+          summary: `Scheduled DNS check of ${row.hostname}: ${next.status}`,
+          changes: { from: row.status, to: next.status },
+        });
+      } catch (e) {
+        this.logger.warn(
+          `scheduled check of one domain failed: ${e instanceof Error ? e.message : 'unknown error'}`,
+        );
+      }
+    }
+    return done;
   }
 
   async remove(organizerId: string, userId: string, domainId: string) {
@@ -424,7 +503,9 @@ export class DomainsService {
     const upcoming = (e: PublicEventRow) =>
       (e.end_date ?? e.start_date).slice(0, 10) >= today;
     const look = await this.organiserLook(org.data.id);
+    const profile = await this.organiserProfile(org.data.id);
     return {
+      ...profile,
       name: org.data.name,
       slug: org.data.slug,
       logoUrl: org.data.logo_url,
@@ -433,6 +514,59 @@ export class DomainsService {
       theme: look.theme,
       events: rows.filter(upcoming).reverse().slice(0, 100),
       past: rows.filter((e) => !upcoming(e)).slice(0, 48),
+    };
+  }
+
+  /**
+   * What the organiser chose to publish: website, social links, tagline, public contact and gallery. Columns may be
+   * missing (pending SQL), so the widest set that exists is read. Only http(s) addresses ever leave here.
+   */
+  private async organiserProfile(organizerId: string) {
+    const links = [
+      'website_url',
+      'instagram_url',
+      'facebook_url',
+      'youtube_url',
+      'x_url',
+      'linkedin_url',
+      'strava_url',
+      'whatsapp_url',
+    ];
+    let row: Record<string, unknown> = {};
+    for (const columns of [
+      [...links, 'tagline', 'public_email', 'public_phone', 'gallery_urls'],
+      links,
+      ['website_url', 'instagram_url'],
+    ]) {
+      const { data, error } = await this.supabase.client
+        .from('organizers')
+        .select(columns.join(', '))
+        .eq('id', organizerId)
+        .maybeSingle();
+      if (error) continue;
+      row = (data ?? {}) as unknown as Record<string, unknown>;
+      break;
+    }
+    const url = (v: unknown) =>
+      typeof v === 'string' && /^https?:\/\/[^\s"<>]+$/i.test(v) ? v : null;
+    const text = (v: unknown, max: number) =>
+      typeof v === 'string' ? v.trim().slice(0, max) || null : null;
+    return {
+      links: Object.fromEntries(
+        links.flatMap((column) => {
+          const value = url(row[column]);
+          return value ? [[column.replace(/_url$/, ''), value]] : [];
+        }),
+      ),
+      tagline: text(row.tagline, 140),
+      contact: {
+        email: text(row.public_email, 160),
+        phone: text(row.public_phone, 20),
+      },
+      gallery: (Array.isArray(row.gallery_urls) ? row.gallery_urls : [])
+        .map(url)
+        .filter((v): v is string => v !== null)
+        .slice(0, 8),
     };
   }
 

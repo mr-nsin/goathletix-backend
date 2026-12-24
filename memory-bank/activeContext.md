@@ -8,18 +8,22 @@ context. Detail belongs in the linked notes, not here.
 
 Branch `feat/implement-main-page-mockup` in both repos, pushed. Checks and counts are in `progress.md`.
 
-- **Organiser dashboard:** all provider-free work listed to date is built, including website builder (GA-074, 8 templates, custom
+- **Organiser dashboard:** all provider-free work listed to date is built (GA-076 closed the last list), including website builder (GA-074, 8 templates, custom
   sections, extra pages, A/B), custom domains (no certificate provider yet), 7 confirmation styles, 1-10 feedback, live Overview,
-  and a page design pass with a shared kit in the frontend `components/portal/pagekit/`. Still missing: the list in
-  `04 Delivery/GA-072-organiser-pending-work.md`.
+  and a page design pass with a shared kit in the frontend `components/portal/pagekit/`. What is left needs a provider or a signed-in test.
 - **Seller dashboard (GA-075):** phase 1 built and pushed. Owner order: finish organiser work before more seller work.
 - **Next after seller:** coach and academy, then the admin console (GA-073; PAN review lives there, no `/staff` pages).
-- **SQL:** everything through `20261226000002` is applied (verified over the API 2026-12-23).
-  `20261228000001_landing_content_size.sql` is not confirmed applied (a CHECK constraint, not visible over REST).
+- **GA-076 (2026-12-24):** surveys, public forms, organiser page, find ticket, questions, privacy and DNS re-check built and pushed;
+  SQL `20261228000001` and `20261229000010`-`000013` applied. Signed-in screens not tested.
+- **SQL:** nothing pending as of 2026-12-24.
 - **Never checked:** any signed-in screen against the live database, a real custom domain, a real store.
 - **Waiting on the owner:** payment, email, WhatsApp/SMS and file-storage providers; hosting and certificates; an organiser test
   account; whether organiser contact email/phone may stay publicly readable; service-role key rotation (GA-000) if not done.
 - **Traps:** dev server may serve stale CSS after shell edits (re-save the file). Kill nothing you did not start.
+
+- **GA-076 stream B (2026-12-24, uncommitted, not rendered):** organiser page fields, `/find-ticket`, Ask the organiser with
+  `/organiser/questions`, cookie choice, data export and deletion request, scheduled domain re-check, preview landing style.
+  SQL `20261229000011` to `13` in `supabase/pending/` not applied.
 
 ## Read order and authority
 

@@ -67,3 +67,7 @@ Branch `codex/ga-071-organiser-feature-parity`. Full list: frontend `docs/22-org
 - GA-075: seller API and screens, phase 1.
 - Not checked: signed-in live screens, real domain, real store.
 
+## 2026-12-24 — GA-076
+- Surveys, public forms `/f/<slug>`, fuller organiser page, find my ticket, ask the organiser, cookie choice, data export and
+  deletion requests, scheduled DNS re-check. SQL applied. Not tested signed in; DNS re-check never run against a real domain.
+

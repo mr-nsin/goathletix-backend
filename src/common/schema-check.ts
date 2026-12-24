@@ -26,6 +26,18 @@ export const REQUIRED_SCHEMA: ExpectedSchema = {
     event_form_fields: ['id', 'event_id', 'show_if'],
     event_settings: ['event_id', 'event_day_stations'],
     event_categories: ['id', 'is_active'],
+    event_survey_invites: ['id', 'ticket_id', 'token', 'answers'],
+    organiser_public_forms: ['id', 'organizer_id', 'slug', 'is_enabled'],
+    organiser_form_replies: ['id', 'form_id', 'organizer_id'],
+    organiser_questions: ['id', 'organizer_id', 'event_id', 'status'],
+    privacy_requests: ['id', 'user_id', 'status'],
+    organizers: [
+      'id',
+      'tagline',
+      'public_email',
+      'public_phone',
+      'gallery_urls',
+    ],
   },
   functions: [
     'confirm_order_tickets',

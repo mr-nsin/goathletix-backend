@@ -7,7 +7,8 @@ const logger = new Logger('OrganiserAuditLog');
 export interface AuditEntry {
   organizerId: string;
   eventId?: string | null;
-  actorUserId: string;
+  /** null: the system did it on a schedule, nobody signed in. */
+  actorUserId: string | null;
   /** `entity.verb`, lower case, matches the 0039 CHECK. */
   action: string;
   entityType: string;
@@ -31,7 +32,7 @@ export async function writeAudit(
       organizer_id: entry.organizerId,
       event_id: entry.eventId ?? null,
       actor_user_id: entry.actorUserId,
-      actor_kind: 'user',
+      actor_kind: entry.actorUserId ? 'user' : 'system',
       action: entry.action,
       entity_type: entry.entityType,
       entity_id: entry.entityId ?? null,

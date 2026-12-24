@@ -35,6 +35,8 @@ const SOCIAL = [
 ];
 /** Arrives with supabase/pending/20261221000004_workspace_tasks_bin_branding.sql. */
 const BRAND = ['brand_color'];
+/** The public page fields, supabase/pending/20261229000011_organiser_public_profile.sql. */
+const PUBLIC = ['tagline', 'public_email', 'public_phone', 'gallery_urls'];
 
 /** DTO field -> column, for the address fields (all https only). */
 const URL_FIELDS: Array<[keyof BrandingDto, string, string]> = [
@@ -49,18 +51,22 @@ const URL_FIELDS: Array<[keyof BrandingDto, string, string]> = [
   ['whatsappUrl', 'whatsapp_url', 'The WhatsApp link'],
 ];
 
+/** Plain text only: control characters and angle brackets are removed, so it can never carry markup. */
+const plain = (value: string) =>
+  value
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f<>]/g, '')
+    .trim();
+
 /** Builds the row to save from the request, or throws one 400 listing every field that is not acceptable. */
-export function brandingRow(dto: BrandingDto): Record<string, string | null> {
-  const row: Record<string, string | null> = {};
+export function brandingRow(
+  dto: BrandingDto,
+): Record<string, string | string[] | null> {
+  const row: Record<string, string | string[] | null> = {};
   const problems: string[] = [];
   if (dto.name !== undefined) row.name = dto.name.trim();
   if (dto.bio !== undefined) {
-    // Plain text only: control characters and angle brackets are removed, so a bio can never carry markup.
-
-    const bio = dto.bio
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f<>]/g, '')
-      .trim();
+    const bio = plain(dto.bio);
     row.description = bio || null;
   }
   for (const [field, column, label] of URL_FIELDS) {
@@ -82,7 +88,31 @@ export function brandingRow(dto: BrandingDto): Record<string, string | null> {
       else row.brand_color = colour;
     }
   }
-  if (problems.length) throw new BadRequestException(problems);
+  if (dto.tagline !== undefined) row.tagline = plain(dto.tagline) || null;
+  if (dto.publicEmail !== undefined) {
+    const email = dto.publicEmail.trim();
+    if (email && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email))
+      problems.push('The public email must look like name@club.org');
+    else row.public_email = email || null;
+  }
+  if (dto.publicPhone !== undefined) {
+    const phone = dto.publicPhone.trim();
+    if (phone && !/^[+0-9()\-\s]{7,20}$/.test(phone))
+      problems.push('The public phone must be 7 to 20 digits');
+    else row.public_phone = phone || null;
+  }
+  if (dto.galleryUrls !== undefined) {
+    const urls: string[] = [];
+    for (const raw of dto.galleryUrls) {
+      if (!raw.trim()) continue;
+      const clean = cleanHttpsUrl(raw);
+      if (!clean)
+        problems.push('Every gallery link must be a full https:// address');
+      else if (!urls.includes(clean)) urls.push(clean);
+    }
+    row.gallery_urls = urls;
+  }
+  if (problems.length) throw new BadRequestException([...new Set(problems)]);
   return row;
 }
 
@@ -98,7 +128,12 @@ export class BrandingService {
   constructor(private readonly supabase: SupabaseService) {}
 
   async get(organizerId: string) {
-    const tiers = [[...BASE, ...SOCIAL, ...BRAND], [...BASE, ...SOCIAL], BASE];
+    const tiers = [
+      [...BASE, ...SOCIAL, ...BRAND, ...PUBLIC],
+      [...BASE, ...SOCIAL, ...BRAND],
+      [...BASE, ...SOCIAL],
+      BASE,
+    ];
     for (const columns of tiers) {
       const { data, error } = await this.supabase.client
         .from('organizers')
@@ -115,6 +150,7 @@ export class BrandingService {
         supports: {
           social: columns.includes('facebook_url'),
           brand_color: columns.includes('brand_color'),
+          public_page: columns.includes('tagline'),
         },
       };
     }
@@ -129,7 +165,11 @@ export class BrandingService {
       wanted.name === undefined ? null : await this.currentName(organizerId);
     const skipped: string[] = [];
     let row = { ...wanted };
-    for (const drop of [BRAND, SOCIAL, null]) {
+    // Only the groups this save touches, newest database update first; null is the last try.
+    const groups = [PUBLIC, BRAND, SOCIAL].filter((g) =>
+      g.some((column) => column in wanted),
+    );
+    for (const drop of [...groups, null]) {
       if (Object.keys(row).length === 0) break;
       const { data, error } = await this.supabase.client
         .from('organizers')

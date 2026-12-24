@@ -175,6 +175,26 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
     kind: 'public',
     why: 'organiser name, logo and published events; rate limited',
   },
+  'FindTicketController.find': {
+    kind: 'public',
+    why: 'registration id plus matching email or mobile gives the ticket link only; one answer for every failure; rate limited',
+  },
+  'AskOrganiserController.ask': {
+    kind: 'public',
+    why: 'stores a question for a published event and echoes nothing; rate limited',
+  },
+  'PrivacyController.export': {
+    kind: 'user',
+    why: 'only rows carrying the caller own id',
+  },
+  'PrivacyController.status': {
+    kind: 'user',
+    why: 'the caller own deletion request',
+  },
+  'PrivacyController.request': {
+    kind: 'user',
+    why: 'records a deletion request for the caller; deletes nothing',
+  },
   'HealthController.live': { kind: 'public', why: 'liveness, no data' },
   'HealthController.ready': { kind: 'public', why: 'database ping, no data' },
 
@@ -198,6 +218,23 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
   'MyTeamMembersController.remove': {
     kind: 'user',
     why: 'removes from a team ticket where buyer_id = the caller',
+  },
+  // GA-076: private-link survey and public sign-up forms.
+  'PublicSurveyController.view': {
+    kind: 'public',
+    why: 'private link token; event name and questions only; rate limited',
+  },
+  'PublicSurveyController.submit': {
+    kind: 'public',
+    why: 'private link token, answers once; rate limited',
+  },
+  'PublicFormPageController.view': {
+    kind: 'public',
+    why: 'a switched-on form: organiser, event and intro only; rate limited',
+  },
+  'PublicFormPageController.reply': {
+    kind: 'public',
+    why: 'one reply to a switched-on form, nothing echoed; rate limited',
   },
 };
 

@@ -30,6 +30,10 @@ Hand-run SQL that is NOT in `supabase/migrations/` on purpose: the Supabase GitH
 | 20261226000001_organiser_domains.sql | organiser_domains table for custom domains (RLS on, no policies) | Applied (owner 2026-12-23), objects verified by API |
 | 20261226000002_landing_experiment_counts.sql | landing_experiment_counts (daily views and register clicks per landing page version) and record_landing_experiment(), RLS on, no policy, service_role only | Applied (owner 2026-12-23), objects verified by API |
 | 20261225000001_seller_dashboard.sql | sellers.banner_url and seller_audit_log (append only, RLS on, no policy) for the seller dashboard | Applied (owner 2026-12-23), objects verified by API |
-| 20261228000001_landing_content_size.sql | Replaces the 8 KB check on event_settings.landing and organizers.landing_defaults with 48 KB (added sections and extra pages). Needs 20261224000003 first | Not applied |
+| 20261228000001_landing_content_size.sql | Replaces the 8 KB check on event_settings.landing and organizers.landing_defaults with 48 KB (added sections and extra pages). Needs 20261224000003 first | Applied 2026-12-24 (owner; size check not readable over the API) |
+| 20261229000010_surveys_public_forms.sql | event_survey_invites (private one-time post-event survey links and answers), organiser_public_forms, organiser_form_replies (RLS on, no policy) | Applied and verified over the API 2026-12-24 |
+| 20261229000011_organiser_public_profile.sql | organizers.tagline, public_email, public_phone, gallery_urls (public by design) | Applied and verified over the API 2026-12-24 |
+| 20261229000012_organiser_questions.sql | organiser_questions for "Ask the organiser" (RLS on, no policy) | Applied and verified over the API 2026-12-24 |
+| 20261229000013_privacy_requests.sql | privacy_requests: account deletion requests, recorded only (RLS on, no policy) | Applied and verified over the API 2026-12-24 |
 
 Irreversible scripts live in `../manual/` and are never listed here.

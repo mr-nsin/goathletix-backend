@@ -3,6 +3,7 @@ import { Resolver } from 'dns/promises';
 import { AuthModule } from '../../auth/auth.module';
 import { PublicThrottleModule } from '../../common/throttle/public-throttle.module';
 import { OrganiserManagerGuard } from '../organiser.guard';
+import { DomainRecheck } from './domain-recheck';
 import { DNS_RESOLVER, type DnsResolver } from './dns-verify';
 import { DOMAIN_HOSTING, ManualDomainHosting } from './domain-hosting';
 import {
@@ -18,6 +19,7 @@ import { VerifiedOrigins } from './verified-origins';
   controllers: [DomainsController, PublicDomainsController],
   providers: [
     DomainsService,
+    DomainRecheck,
     VerifiedOrigins,
     OrganiserManagerGuard,
     {

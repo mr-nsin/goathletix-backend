@@ -20,6 +20,7 @@ import { LuckyDrawService } from './growth/lucky-draw.service';
 import { TrackingLinksService } from './growth/tracking-links.service';
 import { ApiKeysService } from './platform/api-keys.service';
 import { ReportsService } from './reports/reports.service';
+import { QuestionsInboxService } from './questions/questions.service';
 import { InvitationsService } from './team/invitations.service';
 import { TeamService } from './team/team.service';
 import { TicketTypesService } from './ticket-types/ticket-types.service';
@@ -688,6 +689,13 @@ const CASES: Case[] = [
     id: 'DomainsController.remove',
     kind: 'refuse',
     run: (s) => domains(s).remove(ORG, USER, OBJ),
+  },
+  // ---- ask the organiser (questionId may belong to another organiser)
+  {
+    id: 'QuestionsController.setStatus',
+    kind: 'refuse',
+    run: (s) =>
+      new QuestionsInboxService(s).setStatus(ORG, USER, OBJ, 'answered'),
   },
   // ---- audit
   {

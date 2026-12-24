@@ -550,3 +550,19 @@ describe('branding', () => {
     expect(update && has(update, 'eq', 'id', ORG)).toBe(true);
   });
 });
+
+describe('public organiser page fields', () => {
+  it('keeps https gallery links once and refuses the rest', () => {
+    expect(
+      brandingRow({
+        tagline: ' Run <b> ',
+        galleryUrls: ['https://a.com/1.jpg', ' ', 'https://a.com/1.jpg'],
+      }),
+    ).toEqual({ tagline: 'Run b', gallery_urls: ['https://a.com/1.jpg'] });
+    expect(() => brandingRow({ galleryUrls: ['javascript:alert(1)'] })).toThrow(
+      'Bad Request',
+    );
+    expect(() => brandingRow({ publicEmail: 'nope' })).toThrow();
+    expect(brandingRow({ publicPhone: '' })).toEqual({ public_phone: null });
+  });
+});

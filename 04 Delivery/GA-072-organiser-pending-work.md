@@ -16,7 +16,7 @@ menu labels, hero image link), DNS re-check on open, A/B results restart, full c
 
 Apply `supabase/pending/20261228000001_landing_content_size.sql` (content-heavy landing pages are refused until then).
 
-## Still missing, no provider needed (next)
+## Provider-free items (built 2026-12-24 in GA-076)
 
 | Item | What exists |
 | --- | --- |

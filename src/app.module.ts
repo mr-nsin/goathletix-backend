@@ -32,6 +32,11 @@ import { CompetitionsModule } from './organiser/competitions/competitions.module
 import { PlatformModule } from './organiser/platform/platform.module';
 import { DomainsModule } from './organiser/domains/domains.module';
 import { SellerModule } from './seller/seller.module';
+import { PublicHelpModule } from './public-help/public-help.module';
+import { PrivacyModule } from './privacy/privacy.module';
+import { QuestionsModule } from './organiser/questions/questions.module';
+import { SurveysModule } from './organiser/surveys/surveys.module';
+import { PublicFormsModule } from './organiser/public-forms/public-forms.module';
 
 @Module({
   imports: [
@@ -42,6 +47,11 @@ import { SellerModule } from './seller/seller.module';
     PlatformModule,
     DomainsModule,
     SellerModule,
+    SurveysModule,
+    PublicFormsModule,
+    PublicHelpModule,
+    PrivacyModule,
+    QuestionsModule,
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     SupabaseModule,

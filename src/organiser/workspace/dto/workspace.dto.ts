@@ -1,5 +1,7 @@
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsIn,
   IsOptional,
   IsString,
@@ -62,4 +64,13 @@ export class BrandingDto {
   @IsOptional() @IsString() @MaxLength(500) linkedinUrl?: string;
   @IsOptional() @IsString() @MaxLength(500) stravaUrl?: string;
   @IsOptional() @IsString() @MaxLength(500) whatsappUrl?: string;
+  @IsOptional() @IsString() @MaxLength(140) tagline?: string;
+  @IsOptional() @IsString() @MaxLength(160) publicEmail?: string;
+  @IsOptional() @IsString() @MaxLength(20) publicPhone?: string;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @IsString({ each: true })
+  @MaxLength(500, { each: true })
+  galleryUrls?: string[];
 }
