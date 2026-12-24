@@ -2,6 +2,7 @@ import {
   CanActivate,
   ExecutionContext,
   Injectable,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
@@ -30,13 +31,16 @@ export class SupabaseAuthGuard implements CanActivate {
       );
     }
 
-    let user: { id: string; email?: string; phone?: string } | null = null;
-    try {
-      const { data, error } = await this.supabase.client.auth.getUser(match[1]);
-      user = error ? null : data.user;
-    } catch {
-      user = null;
+    // A Supabase we cannot reach says nothing about the token: try once more, then answer 503, never 401,
+    // so the browser does not tell a signed-in person that their session ended.
+    let checked = await this.verify(match[1]);
+    if (checked === 'unreachable') checked = await this.verify(match[1]);
+    if (checked === 'unreachable') {
+      throw new ServiceUnavailableException(
+        'Could not check your sign-in just now. Try again in a moment.',
+      );
     }
+    const user = checked;
     if (!user) {
       throw new UnauthorizedException(
         'Missing or invalid authentication token',
@@ -49,5 +53,23 @@ export class SupabaseAuthGuard implements CanActivate {
       phone: user.phone || null,
     };
     return true;
+  }
+
+  private async verify(
+    token: string,
+  ): Promise<
+    { id: string; email?: string; phone?: string } | null | 'unreachable'
+  > {
+    try {
+      const { data, error } = await this.supabase.client.auth.getUser(token);
+      if (!error) return data.user;
+      const transient =
+        error.name === 'AuthRetryableFetchError' ||
+        error.status === 0 ||
+        (error.status ?? 0) >= 500;
+      return transient ? 'unreachable' : null;
+    } catch {
+      return 'unreachable';
+    }
   }
 }

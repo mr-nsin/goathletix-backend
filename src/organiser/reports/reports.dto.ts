@@ -4,6 +4,7 @@ import {
   EXPORT_STATUS_FILTERS,
   type ExportStatusFilter,
 } from './reports.logic';
+import { SECTION_KEYS, type SectionKey } from './report-sections.logic';
 
 /** Skips validation only when the field is absent. */
 const Optional = () => ValidateIf((_, value) => value !== undefined);
@@ -21,4 +22,8 @@ export class ParticipantExportQueryDto extends ReportPeriodQueryDto {
   @Optional() @IsUUID() ticketTypeId?: string;
   @Optional() @IsIn(EXPORT_STATUS_FILTERS) status?: ExportStatusFilter;
   @Optional() @IsIn(EXPORT_PAID_FILTERS) paid?: 'paid' | 'unpaid';
+}
+
+export class SectionExportQueryDto extends ReportPeriodQueryDto {
+  @IsIn(SECTION_KEYS) section!: SectionKey;
 }

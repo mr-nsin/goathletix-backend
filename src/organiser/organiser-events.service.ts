@@ -34,7 +34,7 @@ import {
 import { writeAudit } from './verification/audit-log';
 
 const COLUMNS =
-  'id, slug, event_name, sport_type, status, start_date, end_date, city, state, venue, description, refund_policy, waiver_text, contact_email, contact_phone, ticketing_mode, registration_url, publication_status, published_at, price_min_inr, price_max_inr, event_categories(id, label, price_inr, capacity, slots_taken, sort_order, is_active)';
+  'id, slug, event_name, sport_type, status, start_date, end_date, city, state, venue, description, refund_policy, waiver_text, contact_email, contact_phone, ticketing_mode, registration_url, publication_status, published_at, price_min_inr, price_max_inr, visibility, event_categories(id, label, price_inr, capacity, slots_taken, sort_order, is_active)';
 
 const EVENT_BASE =
   'id, slug, status, event_name, sport_type, start_date, end_date, city, state, venue, description, refund_policy, waiver_text, contact_email, publication_status, published_at, price_min_inr, price_max_inr';

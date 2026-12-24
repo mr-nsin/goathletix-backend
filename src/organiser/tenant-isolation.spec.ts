@@ -579,6 +579,17 @@ const CASES: Case[] = [
     kind: 'refuse',
     run: (s) => new ReportsService(s).participantsCsv(ORG, EVT, USER, dto({})),
   },
+  {
+    id: 'ReportsController.eventSections',
+    kind: 'refuse',
+    run: (s) => new ReportsService(s).sections(ORG, EVT, dto({})),
+  },
+  {
+    id: 'ReportsController.eventSectionsCsv',
+    kind: 'refuse',
+    run: (s) =>
+      new ReportsService(s).sectionExport(ORG, EVT, USER, 'cities', dto({})),
+  },
   // ---- growth: insights, tracking links, lucky draw
   {
     id: 'GrowthController.insightsReport',

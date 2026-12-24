@@ -15,6 +15,7 @@ import {
   buildExportCsv,
   computeSales,
   isDayString,
+  istDay,
   matchesFilters,
   mergeReports,
   type AnswerCell,
@@ -25,6 +26,18 @@ import {
   type SaleTicketRow,
   type SummaryEvent,
 } from './reports.logic';
+import {
+  buildSections,
+  sectionCsv,
+  type FeedbackRow,
+  type ResultRow,
+  type Section,
+  type SectionCategory,
+  type SectionKey,
+  type SectionOrder,
+  type SectionTicket,
+  type WaitRow,
+} from './report-sections.logic';
 import type {
   ParticipantExportQueryDto,
   ReportPeriodQueryDto,
@@ -288,6 +301,241 @@ export class ReportsService {
     return csv;
   }
 
+  /**
+   * Every report section of one event, or of all the organiser's events (eventId null). Refunds owed (with contacts) is a
+   * section of a single event only.
+   */
+  async sections(
+    organizerId: string,
+    eventId: string | null,
+    query: ReportPeriodQueryDto,
+  ) {
+    const period = this.period(query);
+    if (eventId) await this.assertEvent(organizerId, eventId);
+    const q = this.supabase.client
+      .from('events')
+      .select('id, event_name, start_date')
+      .eq('organizer_id', organizerId);
+    const { data, error } = await (eventId ? q.eq('id', eventId) : q)
+      .order('start_date', { ascending: false })
+      .range(0, MAX_SUMMARY_EVENTS - 1);
+    if (error) this.fail('events', error);
+    const events = (data ?? []) as Array<{
+      id: string;
+      event_name: string | null;
+      start_date: string | null;
+    }>;
+    const sections = buildSections({
+      single: !!eventId,
+      events,
+      ...(await this.loadSectionData(
+        organizerId,
+        events.map((e) => e.id),
+      )),
+      ...period,
+      today: istDay(new Date().toISOString()) as string,
+    });
+    if (eventId) sections.push(await this.refundsSection(organizerId, eventId));
+    return { sections };
+  }
+
+  /** One section as a CSV file. Every export is written to the activity log. */
+  async sectionExport(
+    organizerId: string,
+    eventId: string | null,
+    userId: string,
+    key: SectionKey,
+    query: ReportPeriodQueryDto,
+  ): Promise<string> {
+    const { sections } = await this.sections(organizerId, eventId, query);
+    const section = sections.find((s) => s.key === key);
+    if (!section) throw new NotFoundException('That report is not available');
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId,
+      actorUserId: userId,
+      action: 'report.export',
+      entityType: eventId ? 'event' : 'organizer',
+      entityId: eventId ?? organizerId,
+      summary: `Exported the ${section.title} report (${section.rows.length} rows)`,
+      changes: {
+        section: key,
+        rows: section.rows.length,
+        ...this.period(query),
+      },
+    });
+    return sectionCsv(section);
+  }
+
+  private async refundsSection(
+    organizerId: string,
+    eventId: string,
+  ): Promise<Section> {
+    const due = await this.refundsDue(organizerId, eventId);
+    const state: Record<string, string> = {
+      pending: 'Refund owed',
+      failed: 'Refund failed',
+      needs_decision: 'Needs a decision',
+    };
+    return {
+      key: 'refunds',
+      group: 'sales',
+      title: 'Refunds owed',
+      note: 'Cancelled entries still to be paid back, with the contact to pay. Contains personal data.',
+      columns: [
+        { key: 'ticket', label: 'Entry', type: 'text' },
+        { key: 'name', label: 'Name', type: 'text' },
+        { key: 'type', label: 'Ticket type', type: 'text' },
+        { key: 'amount', label: 'Amount decided', type: 'inr' },
+        { key: 'price', label: 'Ticket price', type: 'inr' },
+        { key: 'state', label: 'State', type: 'text' },
+        { key: 'email', label: 'Email', type: 'text' },
+        { key: 'phone', label: 'Phone', type: 'text' },
+      ],
+      rows: due.rows.map((r) =>
+        [
+          r.ticket_number,
+          r.name,
+          r.ticket_type,
+          r.amount_inr,
+          r.ticket_price_inr,
+          state[String(r.state)] ?? r.state,
+          r.email,
+          r.phone,
+        ].map((v) => (v ?? null) as string | number | null),
+      ),
+    };
+  }
+
+  private async loadSectionData(organizerId: string, eventIds: string[]) {
+    const categories: SectionCategory[] = [];
+    const tickets: SectionTicket[] = [];
+    const orders: SectionOrder[] = [];
+    const cancellations: CancelRow[] = [];
+    let results: ResultRow[] | null = [];
+    let waitlist: WaitRow[] | null = [];
+    let feedback: FeedbackRow[] | null = [];
+    let sourcesReady = true;
+    const links: Record<string, string> = {};
+
+    for (let i = 0; i < eventIds.length; i += ID_CHUNK) {
+      const ids = eventIds.slice(i, i + ID_CHUNK);
+      const read = <T>(table: string, cols: string, column = 'event_id') =>
+        this.pageAll<T>((from, to) =>
+          this.supabase.client
+            .from(table)
+            .select(cols)
+            .in(column, ids)
+            .order('id', { ascending: true })
+            .range(from, to),
+        );
+      // Null: the table comes from an SQL file that has not been run here.
+      const optional = async <T>(table: string, cols: string) => {
+        try {
+          return await read<T>(table, cols);
+        } catch (e) {
+          if (e instanceof MissingTable) return null;
+          throw e;
+        }
+      };
+
+      categories.push(
+        ...(await read<SectionCategory>(
+          'event_categories',
+          'id, event_id, label, capacity',
+        )),
+      );
+      const ticketCols = (person: string) =>
+        `id, order_id, event_id, category_id, status, price_inr, created_at, checked_in_at, participants(${person})`;
+      tickets.push(
+        ...(await this.withFallback(
+          () =>
+            read<SectionTicket>(
+              'tickets',
+              ticketCols('gender, birth_date, city'),
+            ),
+          () =>
+            read<SectionTicket>('tickets', ticketCols('gender, birth_date')),
+        )),
+      );
+      const orderRows = (cols: string) =>
+        read<SectionOrder>('orders', cols, 'event_context_id');
+      orders.push(
+        ...(await this.withFallback(
+          () => orderRows(`${ORDER_COLUMNS}, coupon_code, source_code`),
+          () => {
+            sourcesReady = false;
+            return orderRows(`${ORDER_COLUMNS}, coupon_code`);
+          },
+        )),
+      );
+      cancellations.push(
+        ...(
+          (await optional<CancelRow & { id: string }>(
+            'registration_cancellations',
+            'ticket_id, order_id, status, refund_amount_inr, refund_status',
+          )) ?? []
+        ).filter((c) => c.status === 'approved' || c.status === 'completed'),
+      );
+      const r = await optional<ResultRow>(
+        'events_results',
+        'event_id, category, status, finish_time_ms',
+      );
+      results = r && results ? results.concat(r) : null;
+      const w = await optional<WaitRow>(
+        'events_waitlist',
+        'ticket_type_id, status, requested_at',
+      );
+      waitlist = w && waitlist ? waitlist.concat(w) : null;
+      const f = await this.withFallback(
+        () =>
+          optional<FeedbackRow>(
+            'booking_feedbacks',
+            'rating, tags, created_at',
+          ),
+        () => optional<FeedbackRow>('booking_feedbacks', 'rating, created_at'),
+      );
+      feedback = f && feedback ? feedback.concat(f) : null;
+    }
+
+    if (eventIds.length) {
+      const { data, error } = await this.supabase.client
+        .from('organiser_tracking_links')
+        .select('code, name')
+        .eq('organizer_id', organizerId)
+        .range(0, 999);
+      if (error && !MISSING_TABLE.has(error.code ?? ''))
+        this.fail('links', error);
+      for (const l of (data ?? []) as Array<{ code: string; name: string }>)
+        links[l.code] = l.name;
+    }
+
+    return {
+      categories,
+      tickets,
+      orders,
+      cancellations,
+      links,
+      results,
+      waitlist,
+      feedback,
+      sourcesReady,
+    };
+  }
+
+  /** Runs `full`; when a column from a later SQL file is missing, runs `basic` instead. */
+  private async withFallback<T>(
+    full: () => Promise<T>,
+    basic: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await full();
+    } catch (e) {
+      if (e instanceof MissingColumn) return basic();
+      throw e;
+    }
+  }
+
   /* ---------------------------------------------------------------- */
 
   private async exportPage(eventId: string, from: number) {
@@ -440,6 +688,7 @@ export class ReportsService {
 
   private fail(what: string, error: DbError): never {
     if (MISSING_TABLE.has(error.code ?? '')) throw new MissingTable();
+    if (MISSING_COLUMN.has(error.code ?? '')) throw new MissingColumn();
     this.logger.error(`${what} -> ${error.code ?? 'error'} ${error.message}`);
     throw new InternalServerErrorException('Could not build the report');
   }
@@ -448,6 +697,12 @@ export class ReportsService {
 class MissingTable extends InternalServerErrorException {
   constructor() {
     super('Table not available');
+  }
+}
+
+class MissingColumn extends InternalServerErrorException {
+  constructor() {
+    super('Column not available');
   }
 }
 

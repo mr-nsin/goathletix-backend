@@ -6,6 +6,8 @@ context. Detail belongs in the linked notes, not here.
 
 ## Current state (2026-12-23) — read this first
 
+- **2026-12-24, "Your session ended" errors (fixed, uncommitted):** two causes. The auth guard answered 401 when Supabase was unreachable (backend log: `fetch failed`); it now retries once and answers 503. The frontend organiser and seller sources kept the token they were built with; they now read the current one at call time (`lib/freshToken.ts`).
+
 Branch `feat/implement-main-page-mockup` in both repos, pushed. Checks and counts are in `progress.md`.
 
 - **Organiser dashboard:** all provider-free work listed to date is built (GA-076 closed the last list), including website builder (GA-074, 8 templates, custom
@@ -19,6 +21,9 @@ Branch `feat/implement-main-page-mockup` in both repos, pushed. Checks and count
 - **Never checked:** any signed-in screen against the live database, a real custom domain, a real store.
 - **Waiting on the owner:** payment, email, WhatsApp/SMS and file-storage providers; hosting and certificates; an organiser test
   account; whether organiser contact email/phone may stay publicly readable; service-role key rotation (GA-000) if not done.
+- **Events and Reports redesign (2026-12-24, uncommitted):** `/organiser/events` is a card list (`pagekit/EventCards`); Reports has
+  sections with per-section CSV (`/organiser/:id/[events/:eventId/]reports/sections[.csv]`, audited `report.export`, no SQL).
+  Signed-in screens seen only with stubbed data.
 - **Traps:** dev server may serve stale CSS after shell edits (re-save the file). Kill nothing you did not start.
 
 - **GA-076 stream B (2026-12-24, uncommitted, not rendered):** organiser page fields, `/find-ticket`, Ask the organiser with

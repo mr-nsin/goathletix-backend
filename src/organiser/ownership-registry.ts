@@ -144,6 +144,10 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   ),
   'ReportsController.sales': tenant('ReportsController.sales'),
   'ReportsController.refundsDue': tenant('ReportsController.refundsDue'),
+  'ReportsController.eventSections': tenant('ReportsController.eventSections'),
+  'ReportsController.eventSectionsCsv': tenant(
+    'ReportsController.eventSectionsCsv',
+  ),
   'ReportsController.participantsCsv': tenant(
     'ReportsController.participantsCsv',
   ),
@@ -278,6 +282,12 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   },
   'ReportsController.summary': {
     organizerOnly: 'sums only the events of the organizer in the route',
+  },
+  'ReportsController.sections': {
+    organizerOnly: 'reads only the events of the organizer in the route',
+  },
+  'ReportsController.sectionsCsv': {
+    organizerOnly: 'exports only the events of the organizer in the route',
   },
   'TeamController.list': {
     organizerOnly: 'lists members filtered by organizer_id',

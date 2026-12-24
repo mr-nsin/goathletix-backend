@@ -1,4 +1,8 @@
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import {
+  ExecutionContext,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { SupabaseAuthGuard } from './supabase-auth.guard';
 import type { SupabaseService } from '../supabase.service';
 
@@ -47,13 +51,27 @@ describe('SupabaseAuthGuard', () => {
     );
   });
 
-  it('rejects when Supabase throws', async () => {
+  it('answers 503, not 401, when Supabase cannot be reached', async () => {
     const getUser = jest.fn().mockRejectedValue(new Error('network'));
     const { guard, request, context } = build(getUser);
     request.headers.authorization = 'Bearer tok';
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
-      UnauthorizedException,
+      ServiceUnavailableException,
     );
+    expect(getUser).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a returned fetch error once and then accepts', async () => {
+    const getUser = jest
+      .fn()
+      .mockResolvedValueOnce({
+        data: { user: null },
+        error: { name: 'AuthRetryableFetchError', status: 0 },
+      })
+      .mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
+    const { guard, request, context } = build(getUser);
+    request.headers.authorization = 'Bearer tok';
+    await expect(guard.canActivate(context)).resolves.toBe(true);
   });
 
   it('accepts a good token and attaches the user', async () => {

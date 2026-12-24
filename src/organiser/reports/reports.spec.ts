@@ -14,6 +14,13 @@ import {
   type OrderRow,
   type SaleTicketRow,
 } from './reports.logic';
+import {
+  ageBand,
+  ageOn,
+  buildSections,
+  sectionCsv,
+  type SectionsInput,
+} from './report-sections.logic';
 import { ReportsService } from './reports.service';
 
 const A = 'cat-a';
@@ -596,5 +603,100 @@ describe('ReportsService', () => {
     await expect(big.participantsCsv('org', 'ev', 'u1', {})).rejects.toThrow(
       /more than 20,000 rows/,
     );
+  });
+});
+
+describe('report sections', () => {
+  const input: SectionsInput = {
+    single: true,
+    events: [{ id: 'ev', event_name: 'Pune 10K', start_date: '2027-01-10' }],
+    categories: [
+      { id: A, event_id: 'ev', label: '10K', capacity: 10 },
+      { id: B, event_id: 'ev', label: '5K', capacity: null },
+    ],
+    tickets: TICKETS.map((t) => ({
+      ...t,
+      event_id: 'ev',
+      created_at: '2026-12-10T10:00:00+00:00',
+      checked_in_at: t.id === 't1' ? '2027-01-10T01:00:00+00:00' : null,
+      participants: {
+        gender: 'female',
+        birth_date: '1990-01-11',
+        city: '=cmd',
+      },
+    })),
+    orders: ORDERS.map((o) =>
+      o.id === 'o1' ? { ...o, coupon_code: 'early', source_code: 'ig' } : o,
+    ),
+    cancellations: CANCELS,
+    links: { ig: 'Instagram' },
+    results: null,
+    waitlist: [],
+    feedback: [
+      { rating: 9, tags: ['fast'], created_at: '2026-12-10T10:00:00+00:00' },
+    ],
+    sourcesReady: true,
+    today: '2026-12-24',
+  };
+  const all = buildSections(input);
+  const get = (key: string) => all.find((s) => s.key === key)!;
+
+  it('counts age on the event date', () => {
+    expect(ageOn('1990-01-11', '2027-01-10')).toBe(36);
+    expect(ageBand(ageOn(null, '2027-01-10'))).toBe('Not given');
+  });
+
+  it('builds figures that agree with the sales report', () => {
+    expect(get('summary').rows[0]).toEqual(['Collected from buyers', 1280]);
+    expect(get('ticket_types').rows[0].slice(0, 6)).toEqual([
+      '10K',
+      1,
+      1,
+      1,
+      10,
+      10,
+    ]);
+    expect(get('coupons').rows).toEqual([['EARLY', 1, 2, 100, 755]]);
+    expect(get('sources').rows[0][0]).toBe('Instagram');
+    expect(get('gender_age').rows).toEqual([['30 to 39', 3, 0, 0, 0, 3]]);
+    expect(get('check_in').rows).toEqual([
+      ['10K', 1, 1, 0, 100],
+      ['5K', 2, 0, 2, 0],
+    ]);
+    expect(get('feedback').rows).toEqual([['9', 1, 100]]);
+    expect(get('results').unavailable).toBeDefined();
+    expect(all.some((s) => s.key === 'events')).toBe(false);
+  });
+
+  it('keeps names and contacts out, and neutralises formulas in the CSV', () => {
+    const csv = sectionCsv(get('cities'));
+    expect(csv.split('\r\n')).toEqual(['City,Entries,Share', "'=cmd,3,100"]);
+  });
+
+  it('exports a section of an event and records it in the activity log', async () => {
+    const inserted: unknown[] = [];
+    const world = mock({ events: { data: [EV], error: null } });
+    const from = world.client.from.bind(world.client) as unknown as (
+      t: string,
+    ) => Record<string, unknown>;
+    (world.client as unknown as { from: unknown }).from = (table: string) => {
+      const b = from(table);
+      b.insert = (row: unknown) => {
+        inserted.push(row);
+        return b;
+      };
+      return b;
+    };
+    const csv = await new ReportsService(world).sectionExport(
+      'org',
+      null,
+      'u1',
+      'cities',
+      {},
+    );
+    expect(csv).toBe('City,Entries,Share');
+    expect(inserted).toEqual([
+      expect.objectContaining({ action: 'report.export', actor_user_id: 'u1' }),
+    ]);
   });
 });
