@@ -385,6 +385,69 @@ describe('HolderTicketsService', () => {
     });
   });
 
+  const extras = {
+    event_categories: [ok([])],
+    event_settings: [ok(null)],
+    registration_change_requests: [ok([])],
+    registration_cancellations: [ok([])],
+  };
+  const design = { accent: '#112233', theme: 'dark', fields: ['name'] };
+  const issue = {
+    id: 'i1',
+    verification_code: 'abc123',
+    issued_at: '2027-02-02T00:00:00Z',
+    position: 1,
+    result_text: '42:10',
+    template: { kind: 'finisher', title: 'Finisher' },
+  };
+
+  it('returns my issued certificates and the saved ticket design', async () => {
+    const { supabase, calls } = db({
+      ...structuredClone(extras),
+      tickets: [ok(row)],
+      certificate_issues: [ok([issue])],
+      event_ticket_designs: [ok(design)],
+    });
+    const res = await new HolderTicketsService(supabase).detail(USER, TICKET);
+    expect(res.certificates).toEqual([issue]);
+    expect(res.ticket_design).toEqual(design);
+    expect(
+      calls.filter((c) => c.table === 'certificate_issues').map((c) => c.args),
+    ).toEqual(
+      expect.arrayContaining([
+        ['ticket_id', TICKET],
+        ['status', 'issued'],
+      ]),
+    );
+  });
+
+  it('gives no certificate on a cancelled ticket, and none when the tables are missing', async () => {
+    const cancelled = db({
+      ...structuredClone(extras),
+      tickets: [ok({ ...row, status: 'cancelled' })],
+      certificate_issues: [ok([issue])],
+    });
+    const res = await new HolderTicketsService(cancelled.supabase).detail(
+      USER,
+      TICKET,
+    );
+    expect(res.certificates).toEqual([]);
+
+    const missing = { data: null, error: { code: '42P01', message: 'x' } };
+    const bare = db({
+      ...structuredClone(extras),
+      tickets: [ok(row)],
+      certificate_issues: [missing],
+      event_ticket_designs: [missing],
+    });
+    const out = await new HolderTicketsService(bare.supabase).detail(
+      USER,
+      TICKET,
+    );
+    expect(out.certificates).toEqual([]);
+    expect(out.ticket_design).toBeNull();
+  });
+
   it('categoryFull respects the sold out switch and capacity', () => {
     expect(
       categoryFull({ capacity: null, slots_taken: 9, is_sold_out: false }),

@@ -132,12 +132,21 @@ export class HolderTicketsService {
     const ticket = data as unknown as TicketRow | null;
     if (!ticket) throw new NotFoundException('Entry not found');
 
-    const [types, policy, requests] = await Promise.all([
+    const [types, policy, requests, certificates, design] = await Promise.all([
       this.ticketTypes(ticket),
       this.policy(ticket),
       this.requests(ticket),
+      this.certificates(ticket),
+      this.ticketDesign(ticket),
     ]);
-    return { ...this.shape(ticket), ticket_types: types, policy, requests };
+    return {
+      ...this.shape(ticket),
+      ticket_types: types,
+      policy,
+      requests,
+      certificates,
+      ticket_design: design,
+    };
   }
 
   /** GET /me/tickets/:ticketId/requests: every change and cancellation request on this ticket. */
@@ -195,6 +204,32 @@ export class HolderTicketsService {
       full: categoryFull(c),
       current: c.id === ticket.category_id,
     }));
+  }
+
+  /** Certificates the organiser issued for this entry. A failure leaves the ticket itself usable. */
+  private async certificates(ticket: TicketRow) {
+    if (!OPEN_TICKET.includes(ticket.status)) return [];
+    const { data, error } = await this.supabase.client
+      .from('certificate_issues')
+      .select(
+        'id, verification_code, issued_at, position, result_text, ticket:tickets(team_name), template:certificate_templates(name, kind, title, body, signatory_name, signatory_role, accent, orientation, show_team, show_position, show_result, result_label)',
+      )
+      .eq('ticket_id', ticket.id)
+      .eq('status', 'issued')
+      .order('issued_at', { ascending: false });
+    if (error) this.logger.warn(`certificates -> ${error.code ?? 'error'}`);
+    return data ?? [];
+  }
+
+  /** The pass design the organiser saved for this event; null when none was saved. */
+  private async ticketDesign(ticket: TicketRow) {
+    const { data, error } = await this.supabase.client
+      .from('event_ticket_designs')
+      .select('accent, theme, fields, show_qr, tagline, note')
+      .eq('event_id', ticket.event_id)
+      .maybeSingle();
+    if (error) this.logger.warn(`ticket design -> ${error.code ?? 'error'}`);
+    return data ?? null;
   }
 
   private async policy(ticket: TicketRow): Promise<HolderPolicy> {
