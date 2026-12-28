@@ -1037,6 +1037,7 @@ export class EventsService {
       settingsRows,
       landingRows,
       landingDefaultRows,
+      switchRows,
     ] = await Promise.all([
       Promise.resolve(
         client
@@ -1203,6 +1204,16 @@ export class EventsService {
               (row as unknown as { organizer_id: string }).organizer_id,
             ),
       ),
+      // Two organiser switches the public page and checkout obey. Kept apart so a missing column cannot take the look with it.
+      this.safeChildRows<{
+        buyer_details_only: unknown;
+        show_remaining: unknown;
+      }>('findDetails:event_settings.switches', () =>
+        client
+          .from('event_settings')
+          .select('buyer_details_only, show_remaining')
+          .eq('event_id', id),
+      ),
     ]);
 
     const ticketRows = this.rowsOrThrow<TicketTypeRow>(
@@ -1353,6 +1364,9 @@ export class EventsService {
         confirmation_template: normaliseConfirmationTemplate(
           settingsRows[0]?.confirmation_template,
         ),
+        // Both default to off, as the columns do.
+        buyer_details_only: switchRows[0]?.buyer_details_only === true,
+        show_remaining: switchRows[0]?.show_remaining === true,
         // Only a published, valid config is exposed; null means the Classic page.
         landing:
           publishedLandingOrNull(landingRows[0]?.landing) ??
