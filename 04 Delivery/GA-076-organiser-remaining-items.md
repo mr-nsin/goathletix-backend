@@ -8,6 +8,8 @@ tags: [delivery, organiser]
 
 Owner approved starting on 2026-12-24. Source list: [[04 Delivery/GA-072-organiser-pending-work]].
 
+Update 2026-12-28: all items are committed and pushed, and SQL `20261229000010`-`000013` is applied. Signed-in testing is still open. Current list: `goathletix-frontend/docs/22-organiser-status.md`.
+
 ## Scope and acceptance
 
 | # | Item | Done when | Stream |

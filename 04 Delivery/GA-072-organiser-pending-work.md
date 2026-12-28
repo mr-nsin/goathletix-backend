@@ -8,6 +8,10 @@ tags: [delivery, organiser]
 
 Owner decision (2026-12-23): finish all organiser work first, then the seller dashboard (GA-075).
 
+## Current status (2026-12-28)
+
+The full completed and pending list for the organiser dashboard is in `goathletix-frontend/docs/22-organiser-status.md`. The sections below are history.
+
 ## Done 2026-12-23 (committed)
 
 Settings brand/contact/website, names in the audit log, single-row edits, sample data for Results/Waitlist/Rosters,

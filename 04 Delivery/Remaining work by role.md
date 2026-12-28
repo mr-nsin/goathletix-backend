@@ -105,6 +105,8 @@ Header primary bar, footer and menus, checked in `components/layout/Header.tsx` 
 
 ## 4. Organiser
 
+> Updated 2026-12-28: the organiser table below was written on 2026-12-01 and is out of date. Current completed and pending list: `goathletix-frontend/docs/22-organiser-status.md`.
+
 Reference: `05 Research/reports/Organiser dashboard improvements.md` for the M1-M14 roadmap and the Next and Later lists. Owner decided on 2026-11-19 that all of it will be built.
 
 | ID | Page or feature | Today | To build (acceptance) | Depends | Size |
