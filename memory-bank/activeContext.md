@@ -6,6 +6,8 @@ context. Detail belongs in the linked notes, not here.
 
 ## Current state (2026-12-23) — read this first
 
+- 2026-12-28 GA-077 built and pushed: header bell, help requests, event history, custom link, venue pin, course builder, desk waivers, group/member discounts, virtual runs, website embed, webhooks, series, race photo links. Eight SQL files `supabase/pending/20261230*` applied by the owner; tables and columns verified over REST 2026-12-28 (triggers not verifiable from here). Signed-in testing not done. Gaps: custom domains and checkout do not take slug URLs; member emails unverified; help requests have no staff screen. Local ports: backend on 4000 while another project holds 3000 (launch names `goathletix-backend-4000`, `goathletix-frontend-api4000`).
+
 - **2026-12-24, "Your session ended" errors (fixed, uncommitted):** two causes. The auth guard answered 401 when Supabase was unreachable (backend log: `fetch failed`); it now retries once and answers 503. The frontend organiser and seller sources kept the token they were built with; they now read the current one at call time (`lib/freshToken.ts`).
 
 Branch `feat/implement-main-page-mockup` in both repos, pushed. Checks and counts are in `progress.md`.

@@ -37,6 +37,27 @@ const KIND_GUARD: Record<Kind, string | null> = {
 const OTHER: Record<string, { kind: Kind; why: string }> = {
   // GA-075: the seller dashboard routes are checked in depth by src/seller/seller-routes.spec.ts.
   ...SELLER_CLASSIFICATION,
+  // GA-077 stream C.
+  'PublicDiscountController.quote': {
+    kind: 'public',
+    why: 'automatic discount for a ticket choice on a published event; rate limited; stores nothing',
+  },
+  'MyActivityController.view': {
+    kind: 'user',
+    why: 'the ticket is looked up by buyer_id or attendee_user_id = the caller',
+  },
+  'MyActivityController.submit': {
+    kind: 'user',
+    why: 'the ticket is looked up by buyer_id or attendee_user_id = the caller',
+  },
+  'GuestActivityController.view': {
+    kind: 'public',
+    why: 'ticket QR token proves possession; rate limited',
+  },
+  'GuestActivityController.submit': {
+    kind: 'public',
+    why: 'ticket QR token proves possession; rate limited; one live activity per ticket',
+  },
   'AppController.getHello': { kind: 'public', why: 'static greeting' },
   'MeController.getMe': { kind: 'user', why: 'the caller own profile' },
   'EventsController.findAll': { kind: 'public', why: 'published events' },
@@ -237,6 +258,22 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
     why: 'one reply to a switched-on form, nothing echoed; rate limited',
   },
 };
+
+// GA-077: public reads for series and race photos.
+Object.assign(OTHER, {
+  'PublicSeriesController.forEvent': {
+    kind: 'public',
+    why: 'series of a published public event; rate limited',
+  },
+  'PublicSeriesController.forOrganiser': {
+    kind: 'public',
+    why: 'published public events in series; rate limited',
+  },
+  'PublicRacePhotosController.view': {
+    kind: 'public',
+    why: 'photo links of a published public event, one BIB at a time; rate limited',
+  },
+});
 
 const SRC_ORGANISER = __dirname;
 

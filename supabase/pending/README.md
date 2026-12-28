@@ -35,5 +35,13 @@ Hand-run SQL that is NOT in `supabase/migrations/` on purpose: the Supabase GitH
 | 20261229000011_organiser_public_profile.sql | organizers.tagline, public_email, public_phone, gallery_urls (public by design) | Applied and verified over the API 2026-12-24 |
 | 20261229000012_organiser_questions.sql | organiser_questions for "Ask the organiser" (RLS on, no policy) | Applied and verified over the API 2026-12-24 |
 | 20261229000013_privacy_requests.sql | privacy_requests: account deletion requests, recorded only (RLS on, no policy) | Applied and verified over the API 2026-12-24 |
+| 20261230000011_event_courses_and_venue_pin.sql | events.courses (drawn routes); venue pin copied to geo_location by trigger (GA-077) | Applied 2026-12-28 |
+| 20261230000021_group_member_discounts.sql | GA-077 event_discount_rules (RLS on, no policy) | Applied 2026-12-28 |
+| 20261230000022_virtual_activities.sql | GA-077 virtual_activities (RLS on, no policy) | Applied 2026-12-28 |
+| 20261230000001_notification_reads.sql | organiser_notification_reads: per-person read mark for the header bell (RLS on, no policy) | Applied 2026-12-28 |
+| 20261230000002_organiser_help_requests.sql | organiser_help_requests: help requests with status and reply (RLS on, no policy) | Applied 2026-12-28 |
+| 20261230000030_organiser_webhooks.sql | organiser_webhooks, organiser_webhook_deliveries (RLS on, no policy) and two ticket triggers that queue deliveries | Applied 2026-12-28 |
+| 20261230000031_event_series_owner.sql | event_series.organizer_id, so a series belongs to one organiser | Applied 2026-12-28 |
+| 20261230000032_event_photo_links.sql | event_photo_links: race photo gallery and BIB links (RLS on, no policy) | Applied 2026-12-28 |
 
 Irreversible scripts live in `../manual/` and are never listed here.

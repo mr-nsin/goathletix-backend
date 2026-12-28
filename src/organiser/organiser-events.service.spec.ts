@@ -460,4 +460,42 @@ describe('OrganiserEventsService', () => {
     );
     expect(argsOf('events', 'eq')).toContainEqual(['organizer_id', 'o1']);
   });
+  it('says so when another event already uses the custom link (GA-077)', async () => {
+    const { service, argsOf } = serviceWith(
+      fail('23505', 'duplicate key value violates "idx_events_slug"'),
+    );
+    await expect(
+      service.create('o1', 'u1', { ...input, slug: 'pune-10k' }),
+    ).rejects.toThrow('already used');
+    expect(argsOf('events', 'insert')[0][0]).toMatchObject({
+      slug: 'pune-10k',
+    });
+  });
+
+  it('saves courses on their own, scoped to the organiser, with a measured distance (GA-077)', async () => {
+    const { service, argsOf } = serviceWith(
+      ok({ id: 'e1' }),
+      ok(null),
+      ok(null),
+    );
+    await service.create('o1', 'u1', {
+      ...input,
+      courses: [
+        {
+          id: 'c1',
+          name: '10K',
+          category: '10K',
+          distance_km: 99,
+          points: [
+            [73, 18],
+            [73, 18.01],
+          ],
+        },
+      ],
+    });
+    expect(argsOf('events', 'update')[0][0]).toMatchObject({
+      courses: [{ distance_km: 1.11 }],
+    });
+    expect(argsOf('events', 'eq')).toContainEqual(['organizer_id', 'o1']);
+  });
 });

@@ -6,11 +6,17 @@ import {
   WaiversController,
 } from './waivers.controller';
 import { WaiversService } from './waivers.service';
+import { DeskWaiversController } from './desk-waivers.controller';
+import { DeskWaiversService } from './desk-waivers.service';
 import { PublicThrottleModule } from '../../common/throttle/public-throttle.module';
 
 @Module({
   imports: [AuthModule, PublicThrottleModule],
-  controllers: [WaiversController, PublicWaiversController],
-  providers: [WaiversService, OrganiserManagerGuard],
+  controllers: [
+    WaiversController,
+    PublicWaiversController,
+    DeskWaiversController,
+  ],
+  providers: [WaiversService, DeskWaiversService, OrganiserManagerGuard],
 })
 export class WaiversModule {}

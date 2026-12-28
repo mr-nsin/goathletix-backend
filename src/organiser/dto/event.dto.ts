@@ -18,6 +18,7 @@ import {
   MaxLength,
   Min,
   ValidateNested,
+  ValidateBy,
 } from 'class-validator';
 import { SportCategory } from '@prisma/client';
 import {
@@ -30,6 +31,27 @@ import {
   Optional,
   Url,
 } from '../event-page/event-page.dto';
+import { slugProblem } from '../../common/event-slug';
+import { coursesProblem, type Course } from '../event-page/course.logic';
+
+/** The chosen event link; the message says what is wrong with it. */
+const IsEventSlug = () =>
+  ValidateBy({
+    name: 'eventSlug',
+    validator: {
+      validate: (value) => slugProblem(value) === null,
+      defaultMessage: (args) => slugProblem(args?.value) ?? 'Invalid link',
+    },
+  });
+const IsCourses = () =>
+  ValidateBy({
+    name: 'courses',
+    validator: {
+      validate: (value) => coursesProblem(value) === null,
+      defaultMessage: (args) =>
+        coursesProblem(args?.value) ?? 'Invalid courses',
+    },
+  });
 
 const textList = (maxItems: number, maxLen: number) => [
   IsArray(),
@@ -121,11 +143,19 @@ export class UpdateEventDto extends EventPageFieldsDto {
   @IsUUID('all', { each: true })
   removed_category_ids?: string[];
 
+  /** The custom link: /events/<slug>. */
+  @Optional() @IsEventSlug() slug?: string;
+
+  /** Routes drawn on the map; the list replaces the saved one. */
+  @Optional() @IsCourses() courses?: Course[];
+
   /** A published event's date moves only when this is true: people who registered will see the new date. */
   @Optional() @IsBoolean() confirm_date_change?: boolean;
 }
 
 export class CreateEventDto extends EventPageFieldsDto {
+  @Optional() @IsEventSlug() slug?: string;
+  @Optional() @IsCourses() courses?: Course[];
   @IsString() @Length(2, 160) event_name!: string;
   @IsEnum(SportCategory) sport_type!: SportCategory;
   @Matches(DATE) start_date!: string;

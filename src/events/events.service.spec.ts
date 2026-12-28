@@ -298,13 +298,29 @@ describe('EventsService.findDetails', () => {
     jest.useRealTimers();
   });
 
-  it('404s on a non-UUID id without querying', async () => {
+  it('404s on a path that is neither an id nor a link, without querying', async () => {
     const { service, builders } = makeDetailsService(EVENT_ROW);
 
-    await expect(service.findDetails('not-a-uuid')).rejects.toBeInstanceOf(
+    await expect(service.findDetails('not a/link')).rejects.toBeInstanceOf(
       NotFoundException,
     );
     expect(builders.size).toBe(0);
+  });
+
+  it('looks a custom link up among public, published events only (GA-077)', async () => {
+    const { service, builders } = makeDetailsService(null);
+
+    await expect(service.findDetails('pune-10k')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(eqPairs(builders.get('events'))).toEqual(
+      expect.arrayContaining([
+        ['slug', 'pune-10k'],
+        ['visibility', 'public'],
+        ['publication_status', 'published'],
+      ]),
+    );
+    expect([...builders.keys()]).toEqual(['events']);
   });
 
   it('404s when no public + published event matches and reads no child tables', async () => {

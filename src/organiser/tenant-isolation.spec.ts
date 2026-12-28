@@ -25,7 +25,13 @@ import { InvitationsService } from './team/invitations.service';
 import { TeamService } from './team/team.service';
 import { TicketTypesService } from './ticket-types/ticket-types.service';
 import { WaiversService } from './waivers/waivers.service';
+import { DeskWaiversService } from './waivers/desk-waivers.service';
+import { DiscountsService } from './discounts/discounts.service';
+import { VirtualService } from './virtual/virtual.service';
 import { OWNERSHIP } from './ownership-registry';
+import { RacePhotosService } from './race-photos/race-photos.service';
+import { SeriesService } from './series/series.service';
+import { WebhooksService } from './webhooks/webhooks.service';
 
 /**
  * Tenant isolation (GA-071 WP12). The backend reaches the database with the service key, so every
@@ -472,6 +478,73 @@ const CASES: Case[] = [
     kind: 'refuse',
     run: (s) => new WhatsappTemplatesService(s).remove(ORG, USER, OBJ),
   },
+  // ---- GA-077: discounts, virtual activities, desk waivers
+  {
+    id: 'DiscountsController.list',
+    kind: 'refuse',
+    run: (s) => new DiscountsService(s).list(ORG, EVT),
+  },
+  {
+    id: 'DiscountsController.create',
+    kind: 'refuse',
+    run: (s) =>
+      new DiscountsService(s).create(ORG, USER, EVT, dto({ kind: 'group' })),
+  },
+  {
+    id: 'DiscountsController.update',
+    kind: 'refuse',
+    run: (s) => new DiscountsService(s).setActive(ORG, USER, EVT, OBJ, false),
+  },
+  {
+    id: 'DiscountsController.remove',
+    kind: 'refuse',
+    run: (s) => new DiscountsService(s).remove(ORG, USER, EVT, OBJ),
+  },
+  {
+    id: 'VirtualController.list',
+    kind: 'refuse',
+    run: (s) => new VirtualService(s).list(ORG, EVT),
+  },
+  {
+    id: 'VirtualController.settings',
+    kind: 'refuse',
+    run: (s) => new VirtualService(s).setVirtual(ORG, USER, EVT, true),
+  },
+  {
+    id: 'VirtualController.decide',
+    kind: 'refuse',
+    run: (s) =>
+      new VirtualService(s).decide(
+        ORG,
+        USER,
+        EVT,
+        OBJ,
+        dto({ decision: 'approve' }),
+      ),
+  },
+  {
+    id: 'DeskWaiversController.forTicket',
+    kind: 'refuse',
+    run: (s) =>
+      new DeskWaiversService(s, new WaiversService(s)).forTicket(
+        ORG,
+        EVT,
+        TICKET,
+      ),
+  },
+  {
+    id: 'DeskWaiversController.record',
+    kind: 'refuse',
+    run: (s) =>
+      new DeskWaiversService(s, new WaiversService(s)).record(
+        ORG,
+        EVT,
+        USER,
+        TICKET,
+        OBJ,
+        dto({ version: 1 }),
+      ),
+  },
   // ---- waivers
   {
     id: 'WaiversController.update',
@@ -707,6 +780,71 @@ const CASES: Case[] = [
     kind: 'refuse',
     run: (s) =>
       new QuestionsInboxService(s).setStatus(ORG, USER, OBJ, 'answered'),
+  },
+  // ---- GA-077: webhooks, series, race photos (foreign ids in the path or body)
+  {
+    id: 'WebhooksController.update',
+    kind: 'refuse',
+    run: (s) =>
+      new WebhooksService(s).update(ORG, OBJ, dto({ is_active: false })),
+  },
+  {
+    id: 'WebhooksController.remove',
+    kind: 'refuse',
+    run: (s) => new WebhooksService(s).remove(ORG, OBJ),
+  },
+  {
+    id: 'WebhooksController.test',
+    kind: 'refuse',
+    run: (s) => new WebhooksService(s).test(ORG, OBJ),
+  },
+  {
+    id: 'WebhooksController.deliveries',
+    kind: 'refuse',
+    run: (s) => new WebhooksService(s).deliveries(ORG, OBJ),
+  },
+  {
+    id: 'SeriesController.create',
+    kind: 'refuse',
+    run: (s) =>
+      new SeriesService(s).create(ORG, dto({ name: 'x', eventIds: [EVT] })),
+  },
+  {
+    id: 'SeriesController.update',
+    kind: 'refuse',
+    run: (s) =>
+      new SeriesService(s).update(
+        ORG,
+        OBJ,
+        dto({ name: 'x', eventIds: [EVT] }),
+      ),
+  },
+  {
+    id: 'SeriesController.remove',
+    kind: 'refuse',
+    run: (s) => new SeriesService(s).remove(ORG, OBJ),
+  },
+  {
+    id: 'RacePhotosController.get',
+    kind: 'refuse',
+    run: (s) => new RacePhotosService(s).get(ORG, EVT),
+  },
+  {
+    id: 'RacePhotosController.saveGalleries',
+    kind: 'refuse',
+    run: (s) =>
+      new RacePhotosService(s).saveGalleries(ORG, EVT, dto({ galleries: [] })),
+  },
+  {
+    id: 'RacePhotosController.addBibLinks',
+    kind: 'refuse',
+    run: (s) =>
+      new RacePhotosService(s).addBibLinks(ORG, EVT, dto({ links: [] })),
+  },
+  {
+    id: 'RacePhotosController.clearBibLinks',
+    kind: 'refuse',
+    run: (s) => new RacePhotosService(s).clearBibLinks(ORG, EVT),
   },
   // ---- audit
   {

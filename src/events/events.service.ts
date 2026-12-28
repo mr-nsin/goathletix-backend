@@ -25,6 +25,8 @@ import {
   shapeSponsorItems,
   shapeVenueExtras,
 } from './event-page-extras';
+import { isSlugShaped } from '../common/event-slug';
+import { shapeCourses } from '../organiser/event-page/course.logic';
 
 const EVENT_COLUMNS =
   'id, source_id, event_name, sport_type, description, slug, start_date, end_date, city, state, venue, distance_options, elevation_gain, difficulty, price_range, registration_url, registration_opens_at, registration_closes_at, poster_url, is_popular, age_categories, discipline_slugs, organizer_id, organizer_name, club_id, is_club_activity, interest_count, terrain, is_virtual, status, created_at, updated_at';
@@ -930,10 +932,25 @@ export class EventsService {
     };
   }
 
-  async findOne(id: string) {
-    if (!UUID_REGEX.test(id)) {
-      throw new NotFoundException(`Event with ID "${id}" not found`);
+  /** GA-077: /events/<slug> opens the same event as /events/<id>. Unknown, draft and hidden links 404 alike. */
+  private async resolveEventId(idOrSlug: string): Promise<string> {
+    if (UUID_REGEX.test(idOrSlug)) return idOrSlug;
+    if (isSlugShaped(idOrSlug)) {
+      const { data, error } = await this.supabase.client
+        .from('events')
+        .select('id')
+        .eq('slug', idOrSlug.toLowerCase())
+        .eq('visibility', 'public')
+        .eq('publication_status', 'published')
+        .maybeSingle();
+      if (error) throw new InternalServerErrorException(error.message);
+      if (data) return data.id as string;
     }
+    throw new NotFoundException(`Event with ID "${idOrSlug}" not found`);
+  }
+
+  async findOne(idOrSlug: string) {
+    const id = await this.resolveEventId(idOrSlug);
 
     const { data, error } = await this.supabase.client
       .from('events')
@@ -959,10 +976,8 @@ export class EventsService {
    * public + published filter as findOne, so a private or draft event 404s before any child table
    * is read. Child rows are then fetched in parallel and ordered here, not in SQL.
    */
-  async findDetails(id: string) {
-    if (!UUID_REGEX.test(id)) {
-      throw new NotFoundException(`Event with ID "${id}" not found`);
-    }
+  async findDetails(idOrSlug: string) {
+    const id = await this.resolveEventId(idOrSlug);
 
     const client = this.supabase.client;
 
@@ -975,7 +990,17 @@ export class EventsService {
         .eq('publication_status', 'published')
         .maybeSingle();
 
-    let { data: row, error } = await fetchEvent(buildDetailsSelect(true));
+    let { data: row, error } = await fetchEvent(
+      `${buildDetailsSelect(true)}, courses`,
+    );
+    // GA-077 courses column (pending SQL) not there yet: everything else is unchanged.
+    if (
+      error &&
+      isUndefinedColumnError(error) &&
+      /courses/.test(error.message)
+    ) {
+      ({ data: row, error } = await fetchEvent(buildDetailsSelect(true)));
+    }
     // Migration 0026 may not be applied yet: retry without its columns so the page keeps working.
     let pre0026 = false;
     if (error && isUndefinedColumnError(error)) {
@@ -1212,6 +1237,7 @@ export class EventsService {
       gallery_items,
       venue_extras,
       inclusion_extras,
+      courses,
       ...event
     } = row as unknown as Record<string, unknown> & {
       organizer?: unknown;
@@ -1253,6 +1279,7 @@ export class EventsService {
 
     return {
       data: {
+        courses: shapeCourses(courses),
         event,
         organizer: await this.withBranding(organizer),
         ticket_types: ticketTypes,

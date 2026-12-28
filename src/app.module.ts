@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ReachModule } from './organiser/reach.module';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
@@ -38,9 +39,19 @@ import { QuestionsModule } from './organiser/questions/questions.module';
 import { SurveysModule } from './organiser/surveys/surveys.module';
 import { PublicFormsModule } from './organiser/public-forms/public-forms.module';
 
+import { HelpModule } from './organiser/help/help.module';
+import { NotificationsModule } from './organiser/notifications/notifications.module';
+import { DiscountsModule } from './organiser/discounts/discounts.module';
+import { VirtualModule } from './organiser/virtual/virtual.module';
+
 @Module({
   imports: [
+    DiscountsModule,
+    VirtualModule,
     HealthModule,
+    ReachModule,
+    HelpModule,
+    NotificationsModule,
     GrowthModule,
     WorkspaceModule,
     CompetitionsModule,

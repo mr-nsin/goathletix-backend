@@ -31,6 +31,7 @@ import {
   priceRange,
   withoutPending,
 } from './event-page/event-page.logic';
+import { cleanCourses, type Course } from './event-page/course.logic';
 import { writeAudit } from './verification/audit-log';
 
 const COLUMNS =
@@ -161,6 +162,12 @@ const BAD_INPUT_CODES = new Set([
   '22008',
 ]);
 
+const SLUG_TAKEN =
+  'That event link is already used by another event. Choose a different one.';
+/** The unique index on events.slug refused the write. */
+const isSlugClash = (error: DbError | null) =>
+  error?.code === '23505' && /slug/i.test(error.message);
+
 const slugify = (name: string) =>
   name
     .toLowerCase()
@@ -243,7 +250,11 @@ export class OrganiserEventsService {
         .eq('id', eventId)
         .eq('organizer_id', organizerId)
         .maybeSingle();
-    let { data, error } = await run(FULL_SELECT);
+    let { data, error } = await run(`${FULL_SELECT}, courses`);
+    // Only the courses column is missing: keep every other section (pending SQL 20261230000011).
+    if (isMissingColumn(error) && /courses/.test(error?.message ?? '')) {
+      ({ data, error } = await run(FULL_SELECT));
+    }
     if (isMissingColumn(error)) {
       this.warnPending(error);
       ({ data, error } = await run(LIVE_SELECT));
@@ -260,6 +271,22 @@ export class OrganiserEventsService {
     return row;
   }
 
+  /** Courses are written on their own, so an unapplied supabase/pending/20261230000011 only turns them off. False = no column yet. */
+  private async saveCourses(
+    organizerId: string,
+    eventId: string,
+    courses: Course[],
+  ): Promise<boolean> {
+    const { error } = await this.supabase.client
+      .from('events')
+      .update({ courses: cleanCourses(courses) })
+      .eq('id', eventId)
+      .eq('organizer_id', organizerId);
+    if (isMissingColumn(error)) return false;
+    if (error) this.fail('courses', error);
+    return true;
+  }
+
   /**
    * Always a draft: the column defaults to 'published', so the status is set explicitly. When some page
    * fields have no column yet the rest is saved and `unsaved_fields` names what was dropped.
@@ -269,7 +296,14 @@ export class OrganiserEventsService {
     userId: string,
     dto: CreateEventDto,
   ): Promise<{ id: string; unsaved_fields?: string[] }> {
-    const { categories, early_bird, faqs, ...fields } = dto;
+    const {
+      categories,
+      early_bird,
+      faqs,
+      slug: chosenSlug,
+      courses,
+      ...fields
+    } = dto;
     const mapped = mapEventFields(fields);
     if (
       mapped.row.ticketing_mode === 'external' &&
@@ -289,7 +323,7 @@ export class OrganiserEventsService {
       created_by: userId,
       source_id: sourceId,
       md5_payload_hash: createHash('md5').update(sourceId).digest('hex'),
-      slug: `${slugify(fields.event_name)}-${sourceId.slice(-6)}`,
+      slug: chosenSlug || `${slugify(fields.event_name)}-${sourceId.slice(-6)}`,
       distance_options: categories.map((c) => c.label),
       ...priceRange(categories),
       ticketing_mode: mapped.row.ticketing_mode ?? 'platform',
@@ -298,6 +332,7 @@ export class OrganiserEventsService {
     const written = await this.writeWithRetry(row, (r) =>
       this.supabase.client.from('events').insert(r).select('id').single(),
     );
+    if (isSlugClash(written.error)) throw new ConflictException(SLUG_TAKEN);
     if (written.error) this.fail('create', written.error);
     const created: unknown = written.data;
     const { id } = created as { id: string };
@@ -331,6 +366,12 @@ export class OrganiserEventsService {
       this.fail('create categories', failure);
     }
     const unsaved = [...new Set([...mapped.unsupported, ...written.dropped])];
+    if (
+      courses?.length &&
+      !(await this.saveCourses(organizerId, id, courses))
+    ) {
+      unsaved.push('courses');
+    }
     return unsaved.length ? { id, unsaved_fields: unsaved } : { id };
   }
 
@@ -357,6 +398,8 @@ export class OrganiserEventsService {
       faqs,
       removed_category_ids,
       confirm_date_change,
+      slug,
+      courses,
       ...fields
     } = dto;
     const cards = (current.event_categories as CardRow[] | undefined) ?? [];
@@ -384,6 +427,7 @@ export class OrganiserEventsService {
 
     const mapped = mapEventFields(fields);
     let unsaved = [...mapped.unsupported];
+    if (slug && slug !== current.slug) mapped.row.slug = slug;
     const touched = changedFields(current, mapped.row);
 
     if (Object.keys(mapped.row).length > 0) {
@@ -395,8 +439,20 @@ export class OrganiserEventsService {
           .eq('organizer_id', organizerId)
           .eq('publication_status', current.publication_status),
       );
+      if (isSlugClash(written.error)) throw new ConflictException(SLUG_TAKEN);
       if (written.error) this.fail('update', written.error);
       unsaved = [...unsaved, ...written.dropped];
+    }
+    if (
+      courses &&
+      JSON.stringify(cleanCourses(courses)) !==
+        JSON.stringify(
+          cleanCourses((current.courses as Course[] | undefined) ?? []),
+        )
+    ) {
+      if (await this.saveCourses(organizerId, eventId, courses)) {
+        touched.push('courses');
+      } else if (courses.length) unsaved.push('courses');
     }
     if (faqs) {
       await this.replaceFaqs(eventId, faqs);

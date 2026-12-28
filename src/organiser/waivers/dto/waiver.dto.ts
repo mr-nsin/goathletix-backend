@@ -5,6 +5,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsString,
   IsUUID,
   Length,
@@ -55,4 +56,9 @@ export class RecordSignatureDto {
   @trim() @IsString() @Length(2, 120) signerName!: string;
   @Optional() @IsIn(['participant', 'guardian']) signedAs?: string;
   @Optional() @trim() @IsString() @Length(1, 40) guardianRelation?: string;
+}
+
+/** Desk staff recording a signature: they say which version the person read. */
+export class DeskSignatureDto extends RecordSignatureDto {
+  @IsInt() version!: number;
 }

@@ -22,7 +22,33 @@ const W = (id: string): OwnershipEntry => ({
 });
 
 export const OWNERSHIP: Record<string, OwnershipEntry> = {
+  // GA-077 stream C: discounts, virtual activities, waiver signing at the desk.
+  'DiscountsController.list': tenant('DiscountsController.list'),
+  'DiscountsController.create': tenant('DiscountsController.create'),
+  'DiscountsController.update': tenant('DiscountsController.update'),
+  'DiscountsController.remove': tenant('DiscountsController.remove'),
+  'VirtualController.list': tenant('VirtualController.list'),
+  'VirtualController.settings': tenant('VirtualController.settings'),
+  'VirtualController.decide': tenant('VirtualController.decide'),
+  'DeskWaiversController.forTicket': tenant('DeskWaiversController.forTicket'),
+  'DeskWaiversController.record': tenant('DeskWaiversController.record'),
   'AuditLogController.list': tenant('AuditLogController.list'),
+  'NotificationsController.list': {
+    organizerOnly:
+      'items of this organiser only; the path has no id but :organizerId',
+  },
+  'NotificationsController.read': {
+    organizerOnly:
+      'writes the caller own read mark; the body carries only a time',
+  },
+  'HelpRequestsController.list': {
+    organizerOnly:
+      'lists this organiser requests; the path has no id but :organizerId',
+  },
+  'HelpRequestsController.create': {
+    organizerOnly:
+      'creates a request owned by :organizerId; the body carries no ids',
+  },
   'DomainsController.list': {
     organizerOnly:
       'lists this organiser domains; the path has no id but :organizerId',
@@ -411,6 +437,34 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
       'lists this organiser questions; the path has no id but :organizerId',
   },
   'QuestionsController.setStatus': tenant('QuestionsController.setStatus'),
+  // GA-077: webhooks, series and race photo links.
+  'WebhooksController.list': {
+    organizerOnly: 'lists webhooks filtered by organizer_id',
+  },
+  'WebhooksController.create': {
+    organizerOnly:
+      'inserts under the caller organizer_id; no other id in the request',
+  },
+  'WebhooksController.update': tenant('WebhooksController.update'),
+  'WebhooksController.remove': tenant('WebhooksController.remove'),
+  'WebhooksController.test': tenant('WebhooksController.test'),
+  'WebhooksController.deliveries': tenant('WebhooksController.deliveries'),
+  'SeriesController.list': {
+    organizerOnly: 'lists series and member events filtered by organizer_id',
+  },
+  'SeriesController.create': tenant('SeriesController.create'),
+  'SeriesController.update': tenant('SeriesController.update'),
+  'SeriesController.remove': tenant('SeriesController.remove'),
+  'RacePhotosController.get': tenant('RacePhotosController.get'),
+  'RacePhotosController.saveGalleries': tenant(
+    'RacePhotosController.saveGalleries',
+  ),
+  'RacePhotosController.addBibLinks': tenant(
+    'RacePhotosController.addBibLinks',
+  ),
+  'RacePhotosController.clearBibLinks': tenant(
+    'RacePhotosController.clearBibLinks',
+  ),
   // GA-076: survey answers and public sign-up forms.
   'SurveysController.preAnswers': {
     spec: 'surveys/surveys.service.spec.ts',

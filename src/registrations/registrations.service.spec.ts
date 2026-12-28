@@ -860,3 +860,39 @@ describe('divisions, survey and teams', () => {
     ).toBe(true);
   });
 });
+
+describe('group discounts', () => {
+  const rule = {
+    id: 'r1',
+    kind: 'group',
+    name: 'Pairs',
+    min_seats: 2,
+    discount_type: 'percent',
+    discount_value: 10,
+    member_code: null,
+    member_emails: [],
+    stacks_with_coupon: false,
+    is_active: true,
+  };
+
+  it('prices the discount on the server and refuses a stale total', async () => {
+    const m = mock({ tables: { event_discount_rules: ok([rule]) } });
+    await m.service.create(payload({ seats: [seat(), seat()] }));
+    const sent = m.rpcCalls.find((c) => c.name === 'create_registration');
+    expect(sent?.args.p).toMatchObject({
+      order: { subtotal_inr: 1000, discount_inr: 100, total_inr: 900 },
+    });
+    const e = await reject(
+      m.service.create(
+        payload({ seats: [seat(), seat()], expected_total_inr: 1000 }),
+      ),
+    );
+    expect(msg(e)).toContain('PRICE_CHANGED');
+  });
+
+  it('refuses a member code no rule has', async () => {
+    const m = mock({ tables: { event_discount_rules: ok([rule]) } });
+    const e = await reject(m.service.create(payload({ member_code: 'NOPE' })));
+    expect(msg(e)).toContain('member code');
+  });
+});

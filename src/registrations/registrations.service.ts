@@ -18,6 +18,12 @@ import {
 import { CreateRegistrationDto } from './dto/create-registration.dto';
 import { attributeOrder } from '../organiser/growth/attribution';
 import {
+  bestRule,
+  combineDiscounts,
+  memberCodeKnown,
+} from '../organiser/discounts/discounts.logic';
+import { loadDiscountRules } from '../organiser/discounts/discounts.service';
+import {
   abandonOrder,
   confirmOrder,
   holdMinutes,
@@ -50,7 +56,6 @@ import {
   eventRefusal,
   orderMoney,
   settingsRefusal,
-  splitDiscount,
   waiverRefusal,
   type CouponRow,
   type FeeItem,
@@ -345,27 +350,57 @@ export class RegistrationsService {
 
     this.refuseIf(waiverRefusal(waivers, dto.accepted_waivers));
 
-    // The discount code: what it covers, what it takes off.
-    let discount = 0;
-    if (coupon) {
-      const seatPrices = tickets.map((t) => ({
-        category_id: t!.category_id,
+    // Discounts: the organiser's group or member rule, then the discount code (see discounts.logic.ts).
+    const rules = await loadDiscountRules(this.supabase, ev.id);
+    if (rules === null) this.fail('discount rules', {});
+    if (dto.member_code?.trim() && !memberCodeKnown(rules, dto.member_code))
+      throw new UnprocessableEntityException(
+        'That member code is not valid for this event',
+      );
+    const auto = bestRule(
+      rules,
+      tickets.map((t) => ({
         price: t!.price_inr,
-      }));
+        email: t!.participant.email,
+      })),
+      dto.member_code,
+    );
+
+    // The discount code: what it covers, what it takes off.
+    let couponAt: ((p: number[]) => number) | null = null;
+    if (coupon) {
+      const seatsAt = (p: number[]) =>
+        tickets.map((t, i) => ({
+          category_id: t!.category_id,
+          price: p[i],
+        }));
       const bad = couponRefusal(
         coupon,
-        seatPrices.reduce((n, s) => n + s.price, 0),
+        prices.reduce((n, p) => n + p, 0),
         now,
       );
       if (bad) this.refuseIf(bad);
-      discount = couponDiscount(coupon, seatPrices);
-      if (discount <= 0 && coupon.unlocks_category_id === null)
+      if (
+        couponDiscount(coupon, seatsAt(prices)) <= 0 &&
+        coupon.unlocks_category_id === null
+      )
         throw new UnprocessableEntityException(
           'That discount code does not apply to the tickets you chose',
         );
+      couponAt = (p) => couponDiscount(coupon, seatsAt(p));
     }
+    const off = combineDiscounts(prices, auto, couponAt);
+    const discount = off.perSeat.reduce((n, x) => n + x, 0);
+    // A code that gave way to a better rule is not used up, unless it is what unlocked a ticket type.
+    const usedCoupon =
+      coupon && (off.couponAmount > 0 || coupon.unlocks_category_id !== null)
+        ? coupon
+        : null;
     const totals = orderMoney(prices, ev.tax_mode, ev.gst_rate, discount, fees);
-    const order = { ...totals, coupon_code: coupon ? coupon.code : null };
+    const order = {
+      ...totals,
+      coupon_code: usedCoupon ? usedCoupon.code : null,
+    };
 
     if (
       dto.expected_total_inr !== undefined &&
@@ -375,7 +410,7 @@ export class RegistrationsService {
         code: 'PRICE_CHANGED',
         message: 'The price changed since you opened checkout',
         total_inr: totals.total_inr,
-        breakdown: totals,
+        breakdown: { ...totals, discount_label: off.label },
       });
     }
 
@@ -423,8 +458,9 @@ export class RegistrationsService {
     return this.finish(client, result, {
       ev,
       dto,
-      coupon,
-      discount,
+      coupon: usedCoupon,
+      couponAmount: off.couponAmount,
+      seatDiscounts: off.perSeat,
       waivers,
       tickets,
       ip: ctx.ip,
@@ -458,7 +494,8 @@ export class RegistrationsService {
       ev: EventRow;
       dto: CreateRegistrationDto;
       coupon: CouponRow | null;
-      discount: number;
+      couponAmount: number;
+      seatDiscounts: number[];
       waivers: WaiverRow[];
       tickets: ({
         category_id: string;
@@ -494,7 +531,7 @@ export class RegistrationsService {
           p_order: result.order_id,
           p_user: null,
           p_email: c.dto.buyer.email.trim().toLowerCase(),
-          p_amount: c.discount,
+          p_amount: c.couponAmount,
         });
         if (red.error) {
           const m = red.error.message ?? '';
@@ -511,19 +548,16 @@ export class RegistrationsService {
           }
           throw new Error(`redeem_coupon: ${m}`);
         }
-        const split = splitDiscount(
-          c.tickets.map((t) => t!.price_inr),
-          c.discount,
-        );
-        for (let i = 0; i < result.tickets.length; i++) {
-          if (!split[i]) continue;
-          const u = await client
-            .from('tickets')
-            .update({ discount_inr: split[i] })
-            .eq('id', result.tickets[i].id);
-          if (u.error)
-            this.logger.error(`ticket discount -> ${u.error.message}`);
-        }
+      }
+
+      // What each ticket got off (rule and code together), so ticket rows add up to the order.
+      for (let i = 0; i < result.tickets.length; i++) {
+        if (!c.seatDiscounts[i]) continue;
+        const u = await client
+          .from('tickets')
+          .update({ discount_inr: c.seatDiscounts[i] })
+          .eq('id', result.tickets[i].id);
+        if (u.error) this.logger.error(`ticket discount -> ${u.error.message}`);
       }
 
       if (free) {

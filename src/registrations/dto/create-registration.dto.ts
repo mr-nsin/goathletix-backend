@@ -70,6 +70,8 @@ export class CreateRegistrationDto {
   @IsOptional() @IsString() @Length(8, 80) idempotency_key?: string;
   /** A discount or access code. Checked on the server; the buyer's total is recomputed from it. */
   @IsOptional() @IsString() @Length(1, 40) coupon_code?: string;
+  /** A member code for a member discount (organiser rule). Checked on the server. */
+  @IsOptional() @IsString() @Length(1, 40) member_code?: string;
   /** The waivers the buyer accepted (see GET /events/:id/waivers). Every required waiver must be listed. */
   @IsOptional()
   @IsArray()
