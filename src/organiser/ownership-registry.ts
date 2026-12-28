@@ -437,6 +437,13 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
       'lists this organiser questions; the path has no id but :organizerId',
   },
   'QuestionsController.setStatus': tenant('QuestionsController.setStatus'),
+  // Approval-based entry and on-spot registration.
+  'EntryController.list': {
+    organizerOnly: 'lists applications filtered through events.organizer_id',
+  },
+  'EntryController.decide': tenant('EntryController.decide'),
+  'EntryController.onSpot': tenant('EntryController.onSpot'),
+  'EntryController.saveOnSpot': tenant('EntryController.saveOnSpot'),
   // GA-077: webhooks, series and race photo links.
   'WebhooksController.list': {
     organizerOnly: 'lists webhooks filtered by organizer_id',

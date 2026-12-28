@@ -35,6 +35,7 @@ import { DomainsModule } from './organiser/domains/domains.module';
 import { SellerModule } from './seller/seller.module';
 import { PublicHelpModule } from './public-help/public-help.module';
 import { PrivacyModule } from './privacy/privacy.module';
+import { EntryModule } from './organiser/entry/entry.module';
 import { QuestionsModule } from './organiser/questions/questions.module';
 import { SurveysModule } from './organiser/surveys/surveys.module';
 import { PublicFormsModule } from './organiser/public-forms/public-forms.module';
@@ -63,6 +64,7 @@ import { VirtualModule } from './organiser/virtual/virtual.module';
     PublicHelpModule,
     PrivacyModule,
     QuestionsModule,
+    EntryModule,
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     SupabaseModule,

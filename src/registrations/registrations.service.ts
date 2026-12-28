@@ -64,6 +64,11 @@ import {
   type SaleSettings,
   type WaiverRef,
 } from './sale-rules';
+import {
+  approvedApplication,
+  assertOnSpot,
+  claimApplication,
+} from './entry-gate';
 import type { CategoryRow } from './registrations.logic';
 import {
   divisionProblem,
@@ -218,12 +223,44 @@ export class RegistrationsService {
     const now = new Date();
     const today = istToday(now);
     this.refuseIf(eventRefusal(ev, today));
-    if (ev.registration_opens_at && new Date(ev.registration_opens_at) > now)
-      throw new UnprocessableEntityException('Registration has not opened yet');
-    if (ev.registration_closes_at && new Date(ev.registration_closes_at) < now)
-      throw new UnprocessableEntityException('Registration has closed');
+    // The on-spot desk link works when online sales do not: dates, switches and sales windows are skipped, stock is not.
+    const desk = dto.onspot_token
+      ? await assertOnSpot(client, ev.id, dto.onspot_token)
+      : false;
+    if (!desk) {
+      if (ev.registration_opens_at && new Date(ev.registration_opens_at) > now)
+        throw new UnprocessableEntityException(
+          'Registration has not opened yet',
+        );
+      if (
+        ev.registration_closes_at &&
+        new Date(ev.registration_closes_at) < now
+      )
+        throw new UnprocessableEntityException('Registration has closed');
+    }
     const settings = await this.saleSettings(client, ev.id);
-    this.refuseIf(settingsRefusal(settings));
+    const application =
+      !desk && settings.application_based && dto.application_token
+        ? await approvedApplication(client, ev.id, {
+            application_token: dto.application_token,
+            idempotency_key: dto.idempotency_key,
+            buyer: dto.buyer,
+            seats: dto.seats,
+          })
+        : null;
+    this.refuseIf(
+      settingsRefusal({
+        ...settings,
+        ...(application ? { application_based: false } : {}),
+        ...(desk
+          ? {
+              registration_open: true,
+              restricted: false,
+              application_based: false,
+            }
+          : {}),
+      }),
+    );
     if (dto.seats.length > ev.max_tickets_per_order)
       throw new UnprocessableEntityException(
         `At most ${ev.max_tickets_per_order} tickets per order`,
@@ -254,7 +291,7 @@ export class RegistrationsService {
       const cat = byId.get(id);
       if (!cat) continue; // reported with the participant below
       const refusal = categoryRefusal(
-        cat,
+        desk ? { ...cat, sales_start_at: null, sales_end_at: null } : cat,
         n,
         now,
         coupon?.unlocks_category_id === cat.id,
@@ -453,6 +490,14 @@ export class RegistrationsService {
       this.fail('create_registration', error);
     }
     const result = rpc.data as RegistrationResult;
+    if (
+      application &&
+      !result.repeat &&
+      !(await claimApplication(client, application, result.order_id))
+    ) {
+      await abandonOrder(client, this.logger, result.order_id);
+      throw new ConflictException('This approval has already been used');
+    }
     if (dto.ref && !result.repeat)
       await attributeOrder(this.supabase, ev.id, result.order_id, dto.ref);
     return this.finish(client, result, {
@@ -464,6 +509,7 @@ export class RegistrationsService {
       waivers,
       tickets,
       ip: ctx.ip,
+      desk,
     });
   }
 
@@ -506,6 +552,7 @@ export class RegistrationsService {
         team_size?: number | null;
       } | null)[];
       ip?: string;
+      desk?: boolean;
     },
   ): Promise<RegistrationResult> {
     const free = result.total_inr === 0;
@@ -564,8 +611,15 @@ export class RegistrationsService {
         await confirmOrder(client, this.logger, result.order_id);
         return { ...result, status: 'paid', ticket_status: 'confirmed' };
       }
-      const minutes = holdMinutes();
-      const until = new Date(Date.now() + minutes * 60_000).toISOString();
+      // A desk entry is paid in person, so its place is held until the day ends in India, not for the online window.
+      const ms = c.desk
+        ? Math.max(
+            60_000,
+            Date.parse(`${istToday(new Date())}T23:59:59+05:30`) - Date.now(),
+          )
+        : holdMinutes() * 60_000;
+      const minutes = Math.ceil(ms / 60_000);
+      const until = new Date(Date.now() + ms).toISOString();
       const held = await client
         .from('tickets')
         .update({ reserved_until: until })

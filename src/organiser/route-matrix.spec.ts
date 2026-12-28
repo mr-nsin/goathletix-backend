@@ -240,6 +240,15 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
     kind: 'user',
     why: 'removes from a team ticket where buyer_id = the caller',
   },
+  // Approval-based entry.
+  'PublicApplicationController.apply': {
+    kind: 'public',
+    why: 'application for a published event that takes them; returns only the new private link; rate limited',
+  },
+  'PublicApplicationController.view': {
+    kind: 'public',
+    why: 'private link token; rate limited',
+  },
   // GA-076: private-link survey and public sign-up forms.
   'PublicSurveyController.view': {
     kind: 'public',

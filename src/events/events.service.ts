@@ -1208,10 +1208,11 @@ export class EventsService {
       this.safeChildRows<{
         buyer_details_only: unknown;
         show_remaining: unknown;
+        application_based: unknown;
       }>('findDetails:event_settings.switches', () =>
         client
           .from('event_settings')
-          .select('buyer_details_only, show_remaining')
+          .select('buyer_details_only, show_remaining, application_based')
           .eq('event_id', id),
       ),
     ]);
@@ -1367,6 +1368,7 @@ export class EventsService {
         // Both default to off, as the columns do.
         buyer_details_only: switchRows[0]?.buyer_details_only === true,
         show_remaining: switchRows[0]?.show_remaining === true,
+        application_based: switchRows[0]?.application_based === true,
         // Only a published, valid config is exposed; null means the Classic page.
         landing:
           publishedLandingOrNull(landingRows[0]?.landing) ??

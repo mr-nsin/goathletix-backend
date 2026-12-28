@@ -44,7 +44,7 @@ export function settingsRefusal(s: SaleSettings): Refusal | null {
     return {
       status: 403,
       message:
-        'This event needs the organiser to approve you before you can register. Apply through the organiser',
+        'This event needs the organiser to approve you before you can register. Apply on the event page',
     };
   return null;
 }

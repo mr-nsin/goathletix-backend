@@ -6,7 +6,9 @@ context. Detail belongs in the linked notes, not here.
 
 ## Current state (2026-12-23) — read this first
 
-- 2026-12-28 (pushed): the `buyer_details_only` and `show_remaining` event switches now reach the public page and checkout (`GET /events/:id/details` returns both). Places-left now hides unless switched on (default off). Sportifi comparison and remaining gaps: frontend `docs/23`, last section. Open there: apply-and-approve entry, on-spot registration, absorb-fee at checkout.
+- 2026-12-28 (pushed): the `buyer_details_only` and `show_remaining` event switches now reach the public page and checkout (`GET /events/:id/details` returns both). Places-left now hides unless switched on (default off). Sportifi comparison and remaining gaps: frontend `docs/23`, last section. Open there: absorb-fee at checkout.
+
+- 2026-12-28 approval-based entry and on-spot registration built (`registrations/entry-gate.ts`, `organiser/entry/`, `/events/:id/apply`, `/organiser/applications`). SQL `20261230000041` applied; tables and columns verified over REST 2026-12-28 (RLS and unique index not verifiable from here). Signed-in screens and a real booking not tested.
 
 - 2026-12-28 GA-077 built and pushed: header bell, help requests, event history, custom link, venue pin, course builder, desk waivers, group/member discounts, virtual runs, website embed, webhooks, series, race photo links. Eight SQL files `supabase/pending/20261230*` applied by the owner; tables and columns verified over REST 2026-12-28 (triggers not verifiable from here). Signed-in testing not done. Gaps: custom domains and checkout do not take slug URLs; member emails unverified; help requests have no staff screen. Local ports: backend on 4000 while another project holds 3000 (launch names `goathletix-backend-4000`, `goathletix-frontend-api4000`).
 

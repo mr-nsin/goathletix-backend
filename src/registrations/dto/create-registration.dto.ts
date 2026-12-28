@@ -87,6 +87,10 @@ export class CreateRegistrationDto {
   survey_answers?: string[];
   /** Cloudflare Turnstile token. Only read when the operator has set CAPTCHA_SECRET. */
   @IsOptional() @IsString() @Length(1, 2048) captcha_token?: string;
+  /** The private link of an approved application (approval-based entry). */
+  @IsOptional() @IsString() @Length(32, 64) application_token?: string;
+  /** The event's on-spot desk link: books although online sales are closed. */
+  @IsOptional() @IsString() @Length(32, 64) onspot_token?: string;
   /** The `?ref=` code of a tracking link the visitor arrived through. Ignored unless it is an active link of this event. */
   @IsOptional() @IsString() @Length(1, 40) ref?: string;
 }

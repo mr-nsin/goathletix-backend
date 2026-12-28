@@ -20,6 +20,7 @@ import { LuckyDrawService } from './growth/lucky-draw.service';
 import { TrackingLinksService } from './growth/tracking-links.service';
 import { ApiKeysService } from './platform/api-keys.service';
 import { ReportsService } from './reports/reports.service';
+import { EntryService } from './entry/entry.service';
 import { QuestionsInboxService } from './questions/questions.service';
 import { InvitationsService } from './team/invitations.service';
 import { TeamService } from './team/team.service';
@@ -780,6 +781,22 @@ const CASES: Case[] = [
     kind: 'refuse',
     run: (s) =>
       new QuestionsInboxService(s).setStatus(ORG, USER, OBJ, 'answered'),
+  },
+  // ---- approval entry and on-spot (applicationId and eventId may belong to another organiser)
+  {
+    id: 'EntryController.decide',
+    kind: 'refuse',
+    run: (s) => new EntryService(s).decide(ORG, USER, OBJ, 'approved'),
+  },
+  {
+    id: 'EntryController.onSpot',
+    kind: 'refuse',
+    run: (s) => new EntryService(s).onSpot(ORG, EVT),
+  },
+  {
+    id: 'EntryController.saveOnSpot',
+    kind: 'refuse',
+    run: (s) => new EntryService(s).saveOnSpot(ORG, USER, EVT, true, false),
   },
   // ---- GA-077: webhooks, series, race photos (foreign ids in the path or body)
   {
