@@ -2,7 +2,9 @@ import {
   categoryRefusal,
   couponDiscount,
   couponRefusal,
+  buyerFeePct,
   eventRefusal,
+  platformFee,
   orderMoney,
   settingsRefusal,
   splitDiscount,
@@ -215,4 +217,32 @@ describe('waiverRefusal', () => {
     ));
   it('does not need an optional waiver', () =>
     expect(waiverRefusal([{ ...w[0], is_required: false }], [])).toBeNull());
+});
+
+describe('platform fee', () => {
+  it('is charged to the buyer only when a rate is set and the organiser does not absorb it', () => {
+    expect(buyerFeePct({ fee_paid_by: 'buyer' }, {})).toBe(0);
+    expect(buyerFeePct({}, { PLATFORM_FEE_PCT: '' })).toBe(0);
+    expect(buyerFeePct({}, { PLATFORM_FEE_PCT: 'abc' })).toBe(0);
+    expect(buyerFeePct({}, { PLATFORM_FEE_PCT: '5' })).toBe(5);
+    expect(
+      buyerFeePct({ platform_fee_pct: '2.5' }, { PLATFORM_FEE_PCT: '5' }),
+    ).toBe(2.5);
+    expect(
+      buyerFeePct({ platform_fee_pct: 0 }, { PLATFORM_FEE_PCT: '5' }),
+    ).toBe(0);
+    expect(
+      buyerFeePct({ fee_paid_by: 'organizer' }, { PLATFORM_FEE_PCT: '5' }),
+    ).toBe(0);
+  });
+
+  it('adds GST on the fee, after the discount, and nothing on a free order', () => {
+    expect(platformFee(1000, 5)).toBe(59);
+    expect(platformFee(0, 5)).toBe(0);
+    expect(orderMoney([1000], null, null, 200, [], 5)).toMatchObject({
+      fee_inr: 47,
+      total_inr: 847,
+    });
+    expect(orderMoney([1000], null, null, 0, []).total_inr).toBe(1000);
+  });
 });

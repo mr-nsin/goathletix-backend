@@ -5,12 +5,14 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomBytes, randomUUID } from 'crypto';
 import { SlidingWindowLimiter } from '../../common/throttle/sliding-window';
 import { SupabaseService } from '../../supabase.service';
 import { failWith, isMissing, typed } from '../growth/growth.shared';
 import { checkTarget, UnsafeAddress } from './address-guard';
+import { canSealSecrets, openSecret, sealSecret } from './secret-box';
 import { sendWebhook, type SendResult } from './send';
 import type { CreateWebhookDto, UpdateWebhookDto } from './webhooks.dto';
 
@@ -65,7 +67,23 @@ export class WebhooksService {
     }
   }
 
+  private signingSecret(stored: string): string | null {
+    try {
+      return openSecret(stored);
+    } catch {
+      this.logger.error(
+        'A webhook secret cannot be read: check WEBHOOK_SECRET_KEY',
+      );
+      return null;
+    }
+  }
+
   async create(organizerId: string, dto: CreateWebhookDto) {
+    // Never store a signing secret in the clear.
+    if (!canSealSecrets())
+      throw new ServiceUnavailableException(
+        'Webhooks are not set up on this server yet. Ask the GoAthletix team to set WEBHOOK_SECRET_KEY',
+      );
     await this.assertSafe(dto.url);
     const have = await this.list(organizerId);
     if (have.webhooks.length >= MAX_WEBHOOKS)
@@ -79,7 +97,7 @@ export class WebhooksService {
         organizer_id: organizerId,
         url: dto.url,
         events: dto.events,
-        secret,
+        secret: sealSecret(secret),
       })
       .select(COLUMNS)
       .single();
@@ -161,9 +179,14 @@ export class WebhooksService {
     const id = randomUUID();
     const createdAt = new Date().toISOString();
     const payload = { message: 'Test from GoAthletix' };
+    const secret = this.signingSecret(hook.secret);
+    if (!secret)
+      throw new ServiceUnavailableException(
+        'The signing secret cannot be read on this server',
+      );
     const result = await this.send({
       url: hook.url,
-      secret: hook.secret,
+      secret,
       deliveryId: id,
       eventType: 'ping',
       body: JSON.stringify({
@@ -252,10 +275,16 @@ export class WebhooksService {
       error: 'Webhook is switched off',
     };
     let again = false;
-    if (hook.data?.is_active) {
+    const secret = hook.data?.is_active
+      ? this.signingSecret(hook.data.secret)
+      : null;
+    if (hook.data?.is_active && !secret) {
+      result.error = 'The signing secret cannot be read';
+      again = attempt < MAX_ATTEMPTS;
+    } else if (hook.data?.is_active && secret) {
       result = await this.send({
         url: hook.data.url,
-        secret: hook.data.secret,
+        secret,
         deliveryId: row.id,
         eventType: row.event_type,
         body: JSON.stringify({

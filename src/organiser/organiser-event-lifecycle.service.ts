@@ -404,8 +404,13 @@ export class OrganiserEventLifecycleService {
         .eq('organizer_id', organizerId)
         .maybeSingle();
     let { data, error } = await run(
-      `${COPY_EVENT_COLUMNS}, ${COPY_PENDING_COLUMNS}`,
+      `${COPY_EVENT_COLUMNS}, ${COPY_PENDING_COLUMNS}, courses`,
     );
+    // Only the drawn courses are missing (pending SQL 20261230000011): copy everything else.
+    if (isMissingColumn(error) && /courses/.test(error?.message ?? ''))
+      ({ data, error } = await run(
+        `${COPY_EVENT_COLUMNS}, ${COPY_PENDING_COLUMNS}`,
+      ));
     // The event page columns are not applied yet: copy without them.
     if (isMissingColumn(error))
       ({ data, error } = await run(COPY_EVENT_COLUMNS));

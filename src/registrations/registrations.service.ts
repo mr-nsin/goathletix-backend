@@ -54,6 +54,7 @@ import {
   couponDiscount,
   couponRefusal,
   eventRefusal,
+  buyerFeePct,
   orderMoney,
   settingsRefusal,
   waiverRefusal,
@@ -93,6 +94,8 @@ interface EventRow {
   tax_mode: string | null;
   gst_rate: number | null;
   ticketing_mode: string;
+  fee_paid_by?: string | null;
+  platform_fee_pct?: number | string | null;
 }
 
 type SaleCat = CategoryRow & SaleCategory & TeamTicket;
@@ -208,7 +211,7 @@ export class RegistrationsService {
     const { data: ev, error: evErr } = await client
       .from('events')
       .select(
-        'id, organizer_id, event_name, city, start_date, end_date, status, registration_opens_at, registration_closes_at, max_tickets_per_order, tax_mode, gst_rate, ticketing_mode',
+        'id, organizer_id, event_name, city, start_date, end_date, status, registration_opens_at, registration_closes_at, max_tickets_per_order, tax_mode, gst_rate, ticketing_mode, fee_paid_by, platform_fee_pct',
       )
       .eq('id', dto.event_id)
       .eq('visibility', 'public')
@@ -433,7 +436,14 @@ export class RegistrationsService {
       coupon && (off.couponAmount > 0 || coupon.unlocks_category_id !== null)
         ? coupon
         : null;
-    const totals = orderMoney(prices, ev.tax_mode, ev.gst_rate, discount, fees);
+    const totals = orderMoney(
+      prices,
+      ev.tax_mode,
+      ev.gst_rate,
+      discount,
+      fees,
+      buyerFeePct(ev),
+    );
     const order = {
       ...totals,
       coupon_code: usedCoupon ? usedCoupon.code : null,

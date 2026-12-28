@@ -215,6 +215,32 @@ export function couponDiscount(
   return Math.max(0, Math.min(off, covered));
 }
 
+/** GST charged on the platform fee (not on the ticket). */
+export const FEE_GST_PCT = 18;
+
+/**
+ * The platform fee rate the buyer pays on this event, in percent. 0 when the organiser absorbs the fee, or when no rate
+ * has been set: the event's own `platform_fee_pct`, else PLATFORM_FEE_PCT. No rate is assumed.
+ */
+export function buyerFeePct(
+  ev: {
+    fee_paid_by?: string | null;
+    platform_fee_pct?: number | string | null;
+  },
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  if (ev.fee_paid_by === 'organizer') return 0;
+  const raw = ev.platform_fee_pct ?? env.PLATFORM_FEE_PCT;
+  const n = Number(raw);
+  return raw !== '' && Number.isFinite(n) && n > 0 && n <= 100 ? n : 0;
+}
+
+/** The fee on a ticket amount, with GST on the fee. The checkout page works it out the same way (lib/checkout.ts). */
+export function platformFee(base: number, pct: number): number {
+  const fee = Math.round((Math.max(0, base) * pct) / 100);
+  return fee + Math.round((fee * FEE_GST_PCT) / 100);
+}
+
 /**
  * The order's money, computed on the server only. With no custom fees and no coupon this is exactly the old rule
  * (tax = rate on the subtotal when prices are tax-exclusive), so events without fees keep identical totals.
@@ -227,6 +253,7 @@ export function orderMoney(
   gstRate: number | null,
   discount: number,
   fees: FeeItem[],
+  feePct = 0,
 ) {
   const subtotal = prices.reduce((n, p) => n + p, 0);
   const off = Math.min(Math.max(discount, 0), subtotal);
@@ -234,9 +261,11 @@ export function orderMoney(
     taxMode === 'exclusive' && gstRate
       ? Math.round(((subtotal - off) * gstRate) / 100)
       : 0;
-  const fee = fees
-    .filter((f) => f.kind === 'custom_fee' && f.is_active)
-    .reduce((n, f) => n + f.amount_inr, 0);
+  const fee =
+    fees
+      .filter((f) => f.kind === 'custom_fee' && f.is_active)
+      .reduce((n, f) => n + f.amount_inr, 0) +
+    platformFee(subtotal - off, feePct);
   return {
     subtotal_inr: subtotal,
     tax_inr: tax,

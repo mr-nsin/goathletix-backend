@@ -27,6 +27,7 @@ import {
 } from './event-page-extras';
 import { isSlugShaped } from '../common/event-slug';
 import { shapeCourses } from '../organiser/event-page/course.logic';
+import { buyerFeePct } from '../registrations/sale-rules';
 
 const EVENT_COLUMNS =
   'id, source_id, event_name, sport_type, description, slug, start_date, end_date, city, state, venue, distance_options, elevation_gain, difficulty, price_range, registration_url, registration_opens_at, registration_closes_at, poster_url, is_popular, age_categories, discipline_slugs, organizer_id, organizer_name, club_id, is_club_activity, interest_count, terrain, is_virtual, status, created_at, updated_at';
@@ -43,6 +44,9 @@ const EVENT_DETAIL_COLUMNS = [
   'social_share_image_url',
   'ticketing_mode',
   'max_tickets_per_order',
+  // 0022 who pays the platform fee: read to work out buyer_fee_pct, never returned
+  'fee_paid_by',
+  'platform_fee_pct',
   // 0023 overview and timing
   'tagline',
   'start_time',
@@ -1250,6 +1254,8 @@ export class EventsService {
       venue_extras,
       inclusion_extras,
       courses,
+      fee_paid_by,
+      platform_fee_pct,
       ...event
     } = row as unknown as Record<string, unknown> & {
       organizer?: unknown;
@@ -1369,6 +1375,10 @@ export class EventsService {
         buyer_details_only: switchRows[0]?.buyer_details_only === true,
         show_remaining: switchRows[0]?.show_remaining === true,
         application_based: switchRows[0]?.application_based === true,
+        buyer_fee_pct: buyerFeePct({
+          fee_paid_by: fee_paid_by as string | null | undefined,
+          platform_fee_pct: platform_fee_pct as string | null | undefined,
+        }),
         // Only a published, valid config is exposed; null means the Classic page.
         landing:
           publishedLandingOrNull(landingRows[0]?.landing) ??

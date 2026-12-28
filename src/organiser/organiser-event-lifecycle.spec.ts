@@ -632,6 +632,7 @@ describe('duplicate and delete', () => {
       event_name: 'Pune Monsoon 10K',
       sport_type: 'running',
       venue: 'Race Course',
+      courses: [{ name: '10K loop' }],
       event_categories: [
         {
           label: '10K',
@@ -676,6 +677,13 @@ describe('duplicate and delete', () => {
     expect(row.slug).not.toBe(undefined);
     expect(row).not.toHaveProperty('id');
     expect(row).not.toHaveProperty('event_categories');
+    expect(row.courses).toEqual([{ name: '10K loop' }]);
+    expect(
+      h.calls
+        .filter((c) => c.table === 'events' && c.method === 'select')
+        .map((c) => String(c.args[0]))
+        .join(),
+    ).toContain('courses');
     const cards = h.writes('event_categories', 'insert')[0] as Record<
       string,
       unknown
