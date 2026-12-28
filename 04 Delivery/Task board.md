@@ -14,7 +14,7 @@ Reference: [[04 Delivery/Issue register|Issue register]] catalogues all 44 open 
 with GA cross-references. [[01 Product/Feature status and gaps|Feature status and gaps]] holds the
 PRD-vs-code comparison (13 P0 features: 0 built, 6 partial, 7 not built).
 
-**Organiser dashboard (2026-12-28):** built and pushed; signed-in testing, two locked screens and provider-dependent features are pending. Full list: `goathletix-frontend/docs/22-organiser-status.md`.
+**Organiser dashboard (2026-12-28):** built and pushed; seven half-built items, signed-in testing, two locked screens and provider-dependent features are pending. Full list: `goathletix-frontend/docs/22-organiser-status.md`.
 
 ## Ready
 

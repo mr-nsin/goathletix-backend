@@ -2,10 +2,13 @@
 type: plan
 status: active
 tags: [delivery, roadmap, roles, navigation]
-updated: 2026-12-01
+updated: 2026-12-28
 ---
 
 # Remaining work, by role and by area
+
+> **Organiser sections are out of date (28 December 2026).** Use `goathletix-frontend/docs/22-organiser-status.md` for the
+> organiser dashboard. The other roles here have not been re-checked.
 
 **Purpose:** one detailed list of everything that is not finished, so work can be split into `GA-###` task notes.
 Written 2026-12-01 from the code (frontend `324f1cc` + pulled landing work, backend `dfd3d30`). Where this note and the

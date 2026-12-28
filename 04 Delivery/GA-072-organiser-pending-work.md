@@ -10,7 +10,7 @@ Owner decision (2026-12-23): finish all organiser work first, then the seller da
 
 ## Current status (2026-12-28)
 
-The full completed and pending list for the organiser dashboard is in `goathletix-frontend/docs/22-organiser-status.md`. The sections below are history.
+The full completed and pending list for the organiser dashboard is in `goathletix-frontend/docs/22-organiser-status.md`. A code audit that day found seven half-built items; they are listed there. The sections below are history.
 
 ## Done 2026-12-23 (committed)
 

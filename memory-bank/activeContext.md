@@ -1,10 +1,13 @@
 # Active Context: GoAthletix
 
-**Last reconciled: 2026-12-23.** This file is the session entry point — read it first, before reading
+**Last reconciled: 2026-12-28.** This file is the session entry point — read it first, before reading
 code. It is deliberately short. Keep it that way: it is loaded every session, so every line costs
 context. Detail belongs in the linked notes, not here.
 
-## Current state (2026-12-23) — read this first
+## Current state (2026-12-28) — read this first
+
+- **Organiser, half-built (audit 2026-12-28):** no mark-paid button, add-ons not sold at checkout, cancellation refund rules
+  unused, SEO/pixel fields ignored, participant team members have no screen. Full list: frontend `docs/22`.
 
 - 2026-12-28 (pushed): the `buyer_details_only` and `show_remaining` event switches now reach the public page and checkout (`GET /events/:id/details` returns both). Places-left now hides unless switched on (default off). Sportifi comparison and remaining gaps: frontend `docs/23`, last section. 
 
@@ -18,7 +21,7 @@ context. Detail belongs in the linked notes, not here.
 
 Branch `feat/implement-main-page-mockup` in both repos, pushed. Checks and counts are in `progress.md`.
 
-- **Organiser dashboard:** all provider-free work listed to date is built (GA-076 closed the last list), including website builder (GA-074, 8 templates, custom
+- **Organiser dashboard:** the listed work is built, but see the half-built items above, including website builder (GA-074, 8 templates, custom
   sections, extra pages, A/B), custom domains (no certificate provider yet), 7 confirmation styles, 1-10 feedback, live Overview,
   and a page design pass with a shared kit in the frontend `components/portal/pagekit/`. What is left needs a provider or a signed-in test.
 - **Seller dashboard (GA-075):** phase 1 built and pushed. Owner order: finish organiser work before more seller work.
