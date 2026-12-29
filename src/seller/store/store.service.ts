@@ -24,7 +24,7 @@ type Row = Record<string, unknown>;
 const STORE_COLUMNS =
   'id, name, slug, description, logo_url, website_url, contact_email, city, state, is_verified, return_policy, shipping_policy, ships_from_city, ships_from_state, rating_avg, rating_count';
 const PRODUCT_COLUMNS =
-  'id, slug, title, brand, category, price_inr, mrp_inr, image_urls, purchase_mode, external_url, stock_status, rating_avg, rating_count';
+  'id, slug, title, brand, category, price_inr, mrp_inr, image_urls, purchase_mode, external_url, stock_status, rating_avg, rating_count, sport_types, age_categories';
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
 
 /** The public store pages. Only active stores, and only approved, live products. */
