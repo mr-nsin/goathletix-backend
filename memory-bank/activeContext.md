@@ -6,6 +6,7 @@ context. Detail belongs in the linked notes, not here.
 
 ## Current state (2026-12-29) — read this first
 
+- **2026-12-29, pushed:** seller screens restyled to the organiser design (table/cards on Products, charts, stat tiles); dropdowns inside side drawers fixed in `hub.css` (not clicked through after the move). Viewed at 1440 with the local demo account; 768/1920 and live data not viewed; product editor not restyled. Seller footer still shows an "Organiser guide" link.
 - **2026-12-29, pushed:** seller storefront editor at `/seller/storefront` (reorder, add, remove and edit blocks; laptop/phone preview via `/preview/frame/storefront`), `GET/PUT /seller/:sellerId/storefront`, public store reads the saved layout; CSV import takes `sizes` and `colour`. SQL `20270105000002` applied and verified 2026-12-29. Backend 1413 and frontend 500 tests pass; editor viewed in the sample workspace at 1440 light/dark and 375 light; not signed in, 768/1920 not viewed.
 - **2026-12-29, pushed (frontend 1bdc607):** seller page renders from a list of blocks (frontend `lib/store/storefront.ts`). Next: seller storefront editor and saving the layout (needs SQL in supabase/pending). Only the default layout exists; dark mode, real photos and video playback not viewed.
 - **2026-12-29, pushed (frontend fb06342):** organiser Events is a table with a cards switch; bar charts are striped capsules, on the locked Overview too (owner approved that change); stat icons solid; no sidebar/header dividers. Signed-in screens and dark mode not viewed.
