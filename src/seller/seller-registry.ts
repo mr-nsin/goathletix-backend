@@ -9,6 +9,10 @@ export type SellerOwnership = { test: string } | { sellerOnly: string };
 const t = (id: string): SellerOwnership => ({ test: id });
 
 export const SELLER_OWNERSHIP: Record<string, SellerOwnership> = {
+  'SellerStoreController.upload': {
+    sellerOnly:
+      'stores a file under a path that starts with :sellerId; no record ids are read or written',
+  },
   'SellerStoreController.profile': t('SellerStoreController.profile'),
   'SellerStoreController.updateProfile': t(
     'SellerStoreController.updateProfile',
@@ -83,6 +87,10 @@ export const SELLER_CLASSIFICATION: Record<
   string,
   { kind: 'public' | 'user' | 'staff' | 'seller'; why: string }
 > = {
+  'ShopController.products': {
+    kind: 'public',
+    why: 'approved products of active stores; public throttle',
+  },
   'StoreController.store': {
     kind: 'public',
     why: 'active store and its approved products; public throttle',
@@ -126,6 +134,10 @@ export const SELLER_CLASSIFICATION: Record<
   'SellerController.me': {
     kind: 'user',
     why: 'sellers of the caller only (owner_id or an active membership of the caller)',
+  },
+  'SellerController.agreement': {
+    kind: 'user',
+    why: 'the configured agreement version and link; no store data',
   },
   'SellerController.accept': {
     kind: 'user',

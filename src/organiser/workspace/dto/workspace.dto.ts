@@ -48,6 +48,9 @@ export class UpdateTaskDto {
 
 export class TemplateTasksDto {
   @IsOptional() @IsUUID() eventId?: string;
+  /** Which starter checklist; the "before event day" one when left out. */
+  @IsOptional() @IsIn(['before', 'race_day', 'after']) pack?:
+    'before' | 'race_day' | 'after';
 }
 
 /** Every field optional; an empty string clears it. Addresses and colour are checked in the service. */
@@ -55,6 +58,7 @@ export class BrandingDto {
   @IsOptional() @trim() @IsString() @Length(2, 120) name?: string;
   @IsOptional() @IsString() @MaxLength(600) bio?: string;
   @IsOptional() @IsString() @MaxLength(500) logoUrl?: string;
+  @IsOptional() @IsString() @MaxLength(500) faviconUrl?: string;
   @IsOptional() @IsString() @MaxLength(16) brandColor?: string;
   @IsOptional() @IsString() @MaxLength(500) websiteUrl?: string;
   @IsOptional() @IsString() @MaxLength(500) instagramUrl?: string;

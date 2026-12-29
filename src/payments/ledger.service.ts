@@ -19,6 +19,8 @@ export interface LedgerEntry {
   /** Fees charged to the buyer on top of the ticket (payments only). */
   fee_inr: number;
   status: string;
+  /** An online payment for a booking the organiser had also marked as paid by hand: the buyer may have paid twice. */
+  also_marked_paid?: boolean;
 }
 
 interface Source {
@@ -30,6 +32,7 @@ interface Source {
     order_number: string;
     fee_inr: number;
     event_context_id: string;
+    tickets?: { id: string }[] | null;
     events: { event_name: string; organizer_id: string } | null;
   } | null;
 }
@@ -83,11 +86,25 @@ export class LedgerService {
     };
   }
 
+  /** Ticket ids this organiser's team marked as paid by hand. A failed read only drops the warning. */
+  private async markedByHand(organizerId: string): Promise<Set<string>> {
+    const { data, error } = await this.supabase.client
+      .from('organizer_audit_log')
+      .select('entity_id')
+      .eq('organizer_id', organizerId)
+      .eq('action', 'registration.mark_paid')
+      .limit(ROWS * 5);
+    if (error) this.logger.warn(`marked paid: ${error.message}`);
+    return new Set(
+      ((data ?? []) as { entity_id: string }[]).map((r) => r.entity_id),
+    );
+  }
+
   async statement(organizerId: string) {
     const { data, error } = await this.supabase.client
       .from('payments')
       .select(
-        'amount_inr, status, created_at, refunds(amount_inr, status, created_at), orders!inner(order_number, fee_inr, event_context_id, events!inner(event_name, organizer_id))',
+        'amount_inr, status, created_at, refunds(amount_inr, status, created_at), orders!inner(order_number, fee_inr, event_context_id, tickets(id), events!inner(event_name, organizer_id))',
       )
       .eq('orders.events.organizer_id', organizerId)
       .in('status', ['captured', 'refunded', 'partially_refunded'])
@@ -95,6 +112,7 @@ export class LedgerService {
       .limit(ROWS);
     if (error && !isMissing(error))
       failWith(this.logger, 'load the statement', error);
+    const byHand = await this.markedByHand(organizerId);
     const entries: LedgerEntry[] = [];
     for (const p of (data ?? []) as unknown as Source[]) {
       const order = p.orders;
@@ -111,6 +129,7 @@ export class LedgerService {
         amount_inr: p.amount_inr,
         fee_inr: order.fee_inr,
         status: 'collected',
+        also_marked_paid: (order.tickets ?? []).some((t) => byHand.has(t.id)),
       });
       for (const r of p.refunds ?? []) {
         if (r.status === 'failed') continue;
@@ -140,6 +159,9 @@ export class LedgerService {
         balance_inr: collected - refunded,
         paid_out_inr: 0,
       },
+      /** Payments to check: also recorded as paid by hand. */
+      possible_double_payments: entries.filter((e) => e.also_marked_paid)
+        .length,
       truncated: (data?.length ?? 0) >= ROWS,
     };
   }

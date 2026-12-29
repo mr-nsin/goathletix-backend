@@ -186,4 +186,37 @@ describe('refunds', () => {
     ).rejects.toBeInstanceOf(ConflictException);
     expect(s.refund).toHaveBeenCalledTimes(2);
   });
+
+  const cancelledEvent = (status = 'cancelled') => {
+    const s = setup();
+    s.db.tables.events = [{ id: 'e1', organizer_id: 'org1', status }];
+    Object.assign(s.db.tables.tickets[0], { status: 'cancelled' });
+    return s;
+  };
+
+  it('RefundsController.previewAll refuses another organiser and a live event', async () => {
+    await expect(
+      cancelledEvent().service.eventRefundPreview('org2', 'e1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      cancelledEvent('upcoming').service.eventRefundPreview('org1', 'e1'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      cancelledEvent().service.eventRefundPreview('org1', 'e1'),
+    ).resolves.toMatchObject({ entries: 1, amount_inr: 250, by_hand: 0 });
+  });
+
+  it('RefundsController.refundAll refuses another organiser and sends each refund once', async () => {
+    const s = cancelledEvent();
+    await expect(
+      s.service.refundCancelledEvent('org2', 'e1', 'u1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      s.service.refundCancelledEvent('org1', 'e1', 'u1'),
+    ).resolves.toMatchObject({ sent: 1, amount_inr: 250, remaining: 0 });
+    await expect(
+      s.service.refundCancelledEvent('org1', 'e1', 'u1'),
+    ).resolves.toMatchObject({ sent: 0, remaining: 0 });
+    expect(s.refund).toHaveBeenCalledTimes(1);
+  });
 });

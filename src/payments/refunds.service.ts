@@ -17,6 +17,10 @@ import { RazorpayClient, RazorpayError, razorpayKeys } from './razorpay.client';
 import { paidForTicket } from './refund-math';
 import { cleanRules, daysBefore, suggestedRefund } from './refund-rules';
 
+/** Refunds sent per "refund everyone" request, so one request cannot run past the proxy time limit. */
+const REFUND_BATCH = 20;
+const MAX_EVENT_ENTRIES = 2000;
+
 interface TicketRow {
   id: string;
   order_id: string;
@@ -210,6 +214,164 @@ export class RefundsService {
     });
     await this.notify.refund(ticket.order_id, amount);
     return { id: c.id, amount_inr: amount, status: state };
+  }
+
+  /** What "refund everyone" would do for a cancelled event. Nothing is changed. */
+  async eventRefundPreview(organizerId: string, eventId: string) {
+    const due = await this.dueForEvent(organizerId, eventId);
+    return {
+      entries: due.online.length,
+      amount_inr: due.online.reduce((n, e) => n + e.amount_inr, 0),
+      by_hand: due.byHand,
+      can_refund_online: razorpayKeys() !== null,
+    };
+  }
+
+  /**
+   * A cancelled event: cancels each entry paid online and sends its money back, a batch at a time (call again while
+   * `remaining` is above zero). Every send goes through `send`, so its claim stops money going out twice. An entry the
+   * organiser already cancelled with no refund decided stays as they left it.
+   */
+  async refundCancelledEvent(
+    organizerId: string,
+    eventId: string,
+    actorId: string,
+  ) {
+    if (!razorpayKeys()) throw new ServiceUnavailableException(PAYMENTS_OFF);
+    const due = await this.dueForEvent(organizerId, eventId);
+    let sent = 0;
+    let amount = 0;
+    const failed: { ticket_id: string; message: string }[] = [];
+    for (const entry of due.online.slice(0, REFUND_BATCH)) {
+      try {
+        let cancellationId = entry.cancellation_id;
+        if (!cancellationId) {
+          const rpc = await this.supabase.client.rpc('cancel_registration', {
+            p_ticket: entry.ticket_id,
+            p_by: 'organizer',
+            p_user: actorId,
+            p_reason: 'Event cancelled',
+            p_refund_inr: entry.amount_inr,
+            p_refund_note: null,
+            p_mark_refunded: false,
+          });
+          if (rpc.error) failWith(this.logger, 'cancel the entry', rpc.error);
+          cancellationId = rpc.data as string;
+        }
+        await this.send(
+          organizerId,
+          eventId,
+          cancellationId,
+          actorId,
+          entry.amount_inr,
+        );
+        sent += 1;
+        amount += entry.amount_inr;
+      } catch (err) {
+        failed.push({
+          ticket_id: entry.ticket_id,
+          message: err instanceof Error ? err.message : 'Could not refund',
+        });
+      }
+    }
+    return {
+      sent,
+      amount_inr: amount,
+      failed,
+      remaining: Math.max(due.online.length - REFUND_BATCH, 0) + failed.length,
+      by_hand: due.byHand,
+    };
+  }
+
+  /** Entries of a cancelled event still owed money: those paid online, and a count of those paid to the organiser. */
+  private async dueForEvent(organizerId: string, eventId: string) {
+    const client = this.supabase.client;
+    const event = await client
+      .from('events')
+      .select('id, status, organizer_id')
+      .eq('id', eventId)
+      .eq('organizer_id', organizerId)
+      .maybeSingle<{ status: string; organizer_id: string }>();
+    if (event.error) failWith(this.logger, 'load the event', event.error);
+    if (!event.data || event.data.organizer_id !== organizerId)
+      throw new NotFoundException('Event not found');
+    if (event.data.status !== 'cancelled')
+      throw new ConflictException('Cancel the event before refunding everyone');
+    const tickets = await client
+      .from('tickets')
+      .select('id, order_id, status, price_inr')
+      .eq('event_id', eventId)
+      .in('status', ['confirmed', 'checked_in', 'no_show', 'cancelled'])
+      .order('id', { ascending: true })
+      .limit(MAX_EVENT_ENTRIES);
+    if (tickets.error) failWith(this.logger, 'load the entries', tickets.error);
+    const cancellations = await client
+      .from('registration_cancellations')
+      .select('id, ticket_id, refund_amount_inr, refund_status')
+      .eq('event_id', eventId)
+      .eq('status', 'completed')
+      .limit(MAX_EVENT_ENTRIES);
+    if (cancellations.error && !isMissing(cancellations.error))
+      failWith(this.logger, 'load the cancellations', cancellations.error);
+    const cancelled = new Map(
+      ((cancellations.data ?? []) as Cancellation[]).map((c) => [
+        c.ticket_id,
+        c,
+      ]),
+    );
+    const paidOrders = new Map<string, boolean>();
+    const online: {
+      ticket_id: string;
+      cancellation_id: string | null;
+      amount_inr: number;
+    }[] = [];
+    let byHand = 0;
+    for (const t of (tickets.data ?? []) as {
+      id: string;
+      order_id: string;
+      status: string;
+      price_inr: number;
+    }[]) {
+      const prior = cancelled.get(t.id);
+      if (
+        t.status === 'cancelled' &&
+        !(
+          prior &&
+          prior.refund_amount_inr > 0 &&
+          ['pending', 'failed'].includes(prior.refund_status)
+        )
+      )
+        continue;
+      // A send whose outcome the provider never confirmed: leave it, so it is not tried again and cannot fill the batch.
+      if (prior) {
+        const held = await client
+          .from('refunds')
+          .select('id')
+          .eq('provider_refund_id', `pending:cancel:${prior.id}`)
+          .limit(1);
+        if ((held.data ?? []).length > 0) continue;
+      }
+      if (!paidOrders.has(t.order_id))
+        paidOrders.set(
+          t.order_id,
+          (await this.capturedPayment(t.order_id)) !== null,
+        );
+      if (!paidOrders.get(t.order_id)) {
+        if (t.price_inr > 0) byHand += 1;
+        continue;
+      }
+      const amount =
+        t.status === 'cancelled'
+          ? prior!.refund_amount_inr
+          : await paidForTicket(this.supabase, t.order_id, t.id);
+      if (amount > 0)
+        online.push({
+          ticket_id: t.id,
+          cancellation_id: t.status === 'cancelled' ? prior!.id : null,
+          amount_inr: amount,
+        });
+    }
+    return { online, byHand };
   }
 
   private async capturedPayment(orderId: string) {

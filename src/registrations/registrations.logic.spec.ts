@@ -1,3 +1,4 @@
+import { addonLineName } from './sales-extras';
 import {
   ageOn,
   buildAnswers,
@@ -299,5 +300,14 @@ describe('QR code', () => {
   });
   it('is deterministic for the same text', () => {
     expect(qrSvg('GA1.abc')).toBe(qrSvg('GA1.abc'));
+  });
+});
+
+describe('sales extras', () => {
+  it('names a bundle with what it holds', () => {
+    expect(addonLineName('Fan pack', ['Cap', 'Bottle'])).toBe(
+      'Fan pack (Cap, Bottle)',
+    );
+    expect(addonLineName('Cap', undefined)).toBe('Cap');
   });
 });

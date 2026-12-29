@@ -43,8 +43,18 @@ Hand-run SQL that is NOT in `supabase/migrations/` on purpose: the Supabase GitH
 | 20261230000030_organiser_webhooks.sql | organiser_webhooks, organiser_webhook_deliveries (RLS on, no policy) and two ticket triggers that queue deliveries | Applied 2026-12-28 |
 | 20261230000031_event_series_owner.sql | event_series.organizer_id, so a series belongs to one organiser | Applied 2026-12-28 |
 | 20261230000032_event_photo_links.sql | event_photo_links: race photo gallery and BIB links (RLS on, no policy) | Applied 2026-12-28 |
-| 20270101000001_seller_launch.sql | GA-078 product_reviews.seller_reply (guarded), product_questions, seller_invitations, seller_help_requests (RLS on, no policy) | NOT APPLIED |
-| 20261231000001_online_payments_addons.sql | ticket_addons (RLS on, no policy) and two unique indexes on payments | Not applied |
-| 20261231000002_storage_images.sql | Storage buckets event-media (public) and participant-photos (private), participants.photo_path | Not applied |
+| 20270101000001_seller_launch.sql | GA-078 product_reviews.seller_reply (guarded), product_questions, seller_invitations, seller_help_requests (RLS on, no policy) | Applied (owner 2026-12-29), tables, columns and buckets verified over the API |
+| 20261231000001_online_payments_addons.sql | ticket_addons (RLS on, no policy) and two unique indexes on payments | Applied (owner 2026-12-29), tables, columns and buckets verified over the API |
+| 20261231000002_storage_images.sql | Storage buckets event-media (public) and participant-photos (private), participants.photo_path | Applied (owner 2026-12-29), tables, columns and buckets verified over the API |
+| 20270103000001_seller_kyc.sql | GA-078 seller PAN in Vault (set_seller_pan, get_seller_pan), seller_bank_accounts (RLS on, no policy), no active store without complete verified KYC | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
+| 20270102000001_organiser_event_updates.sql | event_updates: notes an organiser posts to the ticket page (RLS on, no policy) | Applied (owner 2026-12-29), table and columns verified over the API |
+| 20270105000001_seller_agreement.sql | GA-078 seller_agreement_acceptances: accepted version, when, who (RLS on, no policy). Needed only once SELLER_AGREEMENT_VERSION and SELLER_AGREEMENT_URL are set | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
+| 20270104000001_organiser_participant_codes.sql | participant_codes, participant_sessions for the participant self-service page (RLS on, no policy) | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
+| 20270104000002_organiser_import_batches.sql | participant_import_batches and tickets.import_batch_id for upload history and undo | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
+| 20270104000003_organiser_field_locks.sql | event_settings.locked_fields | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
+| 20270104000004_organiser_id_proof.sql | event_settings.require_id_proof, participants.id_proof_path, private bucket participant-documents | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
+| 20270104000005_organiser_favicon.sql | organizers.favicon_url | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
+| 20270104000006_organiser_sales_end_bundles.sql | event_settings.sales_end_at, event_fee_items.bundle_items | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
+| 20270104000007_organiser_traffic.sql | event_traffic_counts and record_event_traffic() (RLS on, no policy, service_role only) | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
 
 Irreversible scripts live in `../manual/` and are never listed here.

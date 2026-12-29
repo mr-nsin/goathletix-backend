@@ -32,6 +32,8 @@ export const SECTION_KEYS = [
   'feedback',
   'feedback_tags',
   'refunds',
+  'addons',
+  'offline',
 ] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
 export type SectionGroup = 'sales' | 'people' | 'event_day';

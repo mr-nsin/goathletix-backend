@@ -12,11 +12,16 @@ import { SupabaseService } from '../../supabase.service';
 import { WaitlistService } from '../competitions/waitlist.service';
 import { writeAudit } from '../verification/audit-log';
 import { categoryFull } from './holder-tickets.service';
-import { changesClosed } from '../../registrations/changes-window';
+import {
+  changesClosed,
+  FIELD_LOCKED,
+  lockedFields,
+} from '../../registrations/changes-window';
 import { confirmOrder } from '../../registrations/registration-lifecycle';
 import { NotifyService } from '../../common/mail/notify.service';
 import { paidForTicket } from '../../payments/refund-math';
 import { isMissingColumn } from '../event-page/event-page.logic';
+import { isMissing } from '../growth/growth.shared';
 import type {
   CancellationsQueryDto,
   CancelTicketDto,
@@ -158,6 +163,20 @@ export class RegistrationsAdminService {
       .maybeSingle<{ order_id: string }>();
     if (order.error || !order.data)
       this.fail('order', order.error ?? { message: 'no order' });
+    // Money already taken online for this booking: marking it by hand would record it twice.
+    const online = await this.supabase.client
+      .from('payments')
+      .select('id')
+      .eq('order_id', order.data.order_id)
+      .in('status', ['captured', 'partially_refunded'])
+      .limit(1);
+    if (online.error && !isMissing(online.error))
+      this.fail('payment', online.error);
+    if ((online.data ?? []).length > 0) {
+      throw new ConflictException(
+        'This booking has already been paid online. Do not collect money again',
+      );
+    }
     try {
       await confirmOrder(
         this.supabase.client,
@@ -183,6 +202,35 @@ export class RegistrationsAdminService {
     });
     void this.notify?.bookingConfirmed(order.data.order_id);
     return { ticketId: ticket.id, status: 'confirmed' };
+  }
+
+  /** The ticket email again. One send per entry every two minutes. */
+  async resendTicket(organizerId: string, eventId: string, ticketId: string) {
+    const ticket = await this.ownedTicket(organizerId, ticketId);
+    if (ticket.event_id !== eventId)
+      throw new NotFoundException('Entry not found');
+    if (ticket.status !== 'confirmed' && ticket.status !== 'checked_in')
+      throw new ConflictException(
+        'Only a confirmed entry has a ticket to send',
+      );
+    const recent = await this.supabase.client
+      .from('notification_log')
+      .select('id')
+      .eq('ticket_id', ticket.id)
+      .eq('kind', 'confirmation')
+      .eq('status', 'sent')
+      .gte('created_at', new Date(Date.now() - 120_000).toISOString())
+      .limit(1);
+    if (recent.error && !isMissing(recent.error))
+      this.fail('message log', recent.error);
+    if ((recent.data ?? []).length > 0)
+      throw new ConflictException(
+        'The ticket was sent a moment ago. Try again in two minutes',
+      );
+    const status = this.notify
+      ? await this.notify.resendTicket(organizerId, ticket.id)
+      : 'skipped';
+    return { ticketId: ticket.id, status };
   }
 
   /** A refund is at most what the entry cost: ticket after discount, or with its add-ons and GST when recorded. */
@@ -322,6 +370,12 @@ export class RegistrationsAdminService {
       throw new ConflictException('This entry cannot be changed');
     }
     await this.assertChangesAllowed(ticket.event_id);
+    if (
+      (await lockedFields(this.supabase.client, ticket.event_id)).includes(
+        dto.kind,
+      )
+    )
+      throw new ForbiddenException(FIELD_LOCKED);
     if (dto.kind === 'ticket_type' && !dto.toCategoryId) {
       throw new BadRequestException('toCategoryId is required');
     }

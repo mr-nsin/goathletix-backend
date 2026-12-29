@@ -10,10 +10,11 @@ type Result = { data: unknown; error: unknown };
 const ok = (data: unknown): Result => ({ data, error: null });
 const EV = '22222222-2222-4222-8222-222222222222';
 
-function mock(ticket: unknown, settings: unknown) {
+function mock(ticket: unknown, settings: unknown, online: unknown = []) {
   const results: Record<string, Result[]> = {
     tickets: [ok(ticket), ok({ order_id: 'ord' })],
     event_settings: [ok(settings)],
+    payments: [ok(online)],
   };
   const inserts: unknown[] = [];
   const rpcs: string[] = [];
@@ -22,7 +23,7 @@ function mock(ticket: unknown, settings: unknown) {
     const b: Record<string, unknown> = {
       then: (d: (x: Result) => unknown) => Promise.resolve(r).then(d),
     };
-    for (const m of ['select', 'eq', 'maybeSingle', 'insert'])
+    for (const m of ['select', 'eq', 'in', 'limit', 'maybeSingle', 'insert'])
       b[m] = (...a: unknown[]) => {
         if (m === 'insert') inserts.push({ table, row: a[0] });
         return b;
@@ -76,6 +77,13 @@ describe('mark paid', () => {
         mock(ticket(s), null).service.markPaid('org', EV, 't1', 'user'),
       ).rejects.toBeInstanceOf(ConflictException);
     }
+  });
+  it('refuses a booking that was already paid online (409)', async () => {
+    const m = mock(ticket('reserved'), null, [{ id: 'p1' }]);
+    await expect(
+      m.service.markPaid('org', EV, 't1', 'user'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(m.rpcs).toHaveLength(0);
   });
   it('treats another event as not found', async () => {
     await expect(

@@ -12,12 +12,14 @@ import { OrganiserEventLifecycleService } from './organiser-event-lifecycle.serv
 import { OrganiserEventsService } from './organiser-events.service';
 import { OrganiserParticipantsService } from './organiser-participants.service';
 import { ParticipantsAdminService } from './participants-admin/participants-admin.service';
+import { ImportHistoryService } from './participants-admin/import-history.service';
 import { CouponExtrasService } from './registrations-admin/coupon-extras.service';
 import { RegistrationsAdminService } from './registrations-admin/registrations-admin.service';
 import { ClickTrackingService } from './growth/click-tracking.service';
 import { InsightsService } from './growth/insights.service';
 import { LuckyDrawService } from './growth/lucky-draw.service';
 import { TrackingLinksService } from './growth/tracking-links.service';
+import { TrafficService } from './growth/traffic.service';
 import { ApiKeysService } from './platform/api-keys.service';
 import { ReportsService } from './reports/reports.service';
 import { EntryService } from './entry/entry.service';
@@ -288,6 +290,11 @@ const CASES: Case[] = [
       new RegistrationsAdminService(s).markPaid(ORG, EVT, TICKET, USER),
   },
   {
+    id: 'RegistrationsAdminController.resendTicket',
+    kind: 'refuse',
+    run: (s) => new RegistrationsAdminService(s).resendTicket(ORG, EVT, TICKET),
+  },
+  {
     id: 'RegistrationsAdminController.moveTicketType',
     kind: 'refuse',
     run: (s) =>
@@ -380,6 +387,26 @@ const CASES: Case[] = [
     id: 'ParticipantsAdminController.export',
     kind: 'refuse',
     run: (s) => new ParticipantsAdminService(s).exportCsv(ORG, EVT, USER),
+  },
+  {
+    id: 'ParticipantsAdminController.imports',
+    kind: 'refuse',
+    run: (s) => new ImportHistoryService(s).list(ORG, EVT),
+  },
+  {
+    id: 'ParticipantsAdminController.rollback',
+    kind: 'refuse',
+    run: (s) => new ImportHistoryService(s).rollback(ORG, EVT, OBJ, USER),
+  },
+  {
+    id: 'ParticipantsAdminController.completeness',
+    kind: 'refuse',
+    run: (s) => new ImportHistoryService(s).completeness(ORG, EVT),
+  },
+  {
+    id: 'GrowthController.trafficReport',
+    kind: 'refuse',
+    run: (s) => new TrafficService(s).report(ORG, dto({ eventId: EVT })),
   },
   // ---- ticket types
   {

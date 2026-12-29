@@ -17,6 +17,7 @@ import {
 import { maskEmail } from '../organiser/team/team.logic';
 import { SupabaseService } from '../supabase.service';
 import { writeSellerAudit } from './seller.audit';
+import { SellerMailService } from './seller-mail.service';
 import { fail, isMissing, isUniqueViolation, soft } from './seller.shared';
 
 type Row = Record<string, unknown>;
@@ -24,12 +25,15 @@ const STORED = { manager: 'admin', staff: 'member' } as const;
 const off = () =>
   new ServiceUnavailableException('Invitations are not switched on yet.');
 
-/** Copy-link invitations (no email provider), role changes and removal. The owner is never changed here. */
+/** Invitations (a one-time link, also emailed when mail is on), role changes and removal. The owner is never changed here. */
 @Injectable()
 export class SellerTeamService {
   private readonly logger = new Logger(SellerTeamService.name);
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    private readonly mail?: SellerMailService,
+  ) {}
 
   async invitations(sellerId: string) {
     const res = await soft<Row>(
@@ -96,12 +100,16 @@ export class SellerTeamService {
       changes: { role, email: maskEmail(email) },
     });
     // The token is shown once; only its hash is stored.
+    const acceptPath = `/store-invite?token=${encodeURIComponent(token)}`;
+    const emailed =
+      (await this.mail?.teamInvite(sellerId, email, role, acceptPath)) ?? false;
     return {
+      emailed,
       id: data?.id ?? null,
       email,
       role,
       expires_at: expires,
-      accept_path: `/store-invite?token=${encodeURIComponent(token)}`,
+      accept_path: acceptPath,
     };
   }
 

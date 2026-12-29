@@ -9,15 +9,20 @@ import {
   fail,
   isMissing,
   isMissingColumn,
+  meta,
+  pageArgs,
+  safeLike,
   soft,
   UUID_RE,
 } from '../seller.shared';
+import { SellerMailService } from '../seller-mail.service';
+import type { ShopQueryDto } from '../dto/seller-ops.dto';
 
 type Row = Record<string, unknown>;
 
 /** Only what a shopper may see. Never owner_id, commission, KYC or review internals. */
 const STORE_COLUMNS =
-  'id, name, slug, description, logo_url, website_url, contact_email, city, state, is_verified, return_policy, shipping_policy, rating_avg, rating_count';
+  'id, name, slug, description, logo_url, website_url, contact_email, city, state, is_verified, return_policy, shipping_policy, ships_from_city, ships_from_state, rating_avg, rating_count';
 const PRODUCT_COLUMNS =
   'id, slug, title, brand, category, price_inr, mrp_inr, image_urls, purchase_mode, external_url, stock_status, rating_avg, rating_count';
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
@@ -27,7 +32,10 @@ const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
 export class StoreService {
   private readonly logger = new Logger(StoreService.name);
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    private readonly mail?: SellerMailService,
+  ) {}
 
   private async activeStore(slug: string) {
     if (!SLUG_RE.test(slug)) throw new NotFoundException('Store not found');
@@ -61,6 +69,38 @@ export class StoreService {
       .limit(200);
     if (error) return fail(this.logger, 'store products', error);
     return { store, products: data ?? [] };
+  }
+
+  /** Every approved, live product of every active store: the public catalogue. */
+  async shop(query: ShopQueryDto) {
+    const { page, limit, from, to } = pageArgs(query.page, query.limit ?? 24);
+    let q = this.supabase.client
+      .from('products')
+      .select(`${PRODUCT_COLUMNS}, sellers!inner(name, slug, status)`, {
+        count: 'exact',
+      })
+      .eq('sellers.status', 'active')
+      .eq('is_active', true)
+      .eq('review_status', 'approved');
+    if (query.category) q = q.eq('category', query.category);
+    if (query.sport) q = q.contains('sport_types', [query.sport]);
+    if (query.age) q = q.contains('age_categories', [query.age]);
+    const text = safeLike(query.q ?? '');
+    if (text) q = q.or(`title.ilike.%${text}%,brand.ilike.%${text}%`);
+    const { data, error, count } = await q
+      .order('updated_at', { ascending: false })
+      .range(from, to);
+    if (error) return fail(this.logger, 'shop', error);
+    const rows = (data ?? []) as unknown as (Row & {
+      sellers: { name: string; slug: string };
+    })[];
+    return {
+      data: rows.map(({ sellers, ...p }) => ({
+        ...p,
+        store: { name: sellers.name, slug: sellers.slug },
+      })),
+      meta: meta(count ?? 0, page, limit),
+    };
   }
 
   async product(slug: string, productSlug: string) {
@@ -101,7 +141,30 @@ export class StoreService {
       product: { ...product, options },
       questions: questions.rows,
       questions_open: questions.available,
+      reviews: await this.publicReviews(String(product.id)),
     };
+  }
+
+  /** Published reviews with the store's public reply. No shopper ids or names. */
+  private async publicReviews(productId: string) {
+    const run = (extra: string) =>
+      this.supabase.client
+        .from('product_reviews')
+        .select(`id, rating, body, created_at${extra}`)
+        .eq('product_id', productId)
+        .eq('status', 'published')
+        .order('created_at', { ascending: false })
+        .limit(30);
+    // The reply columns arrive with pending SQL 20270101000001.
+    let res = await run(', seller_reply');
+    if (isMissingColumn(res.error)) res = await run('');
+    if (res.error) {
+      // Reviews are extra on this page: the product still shows without them.
+      if (!isMissing(res.error))
+        this.logger.error(`store reviews -> ${res.error.code ?? 'error'}`);
+      return [];
+    }
+    return (res.data ?? []) as unknown as Row[];
   }
 
   /** The product when it is on sale in an active store. */
@@ -109,12 +172,15 @@ export class StoreService {
     const store = await this.activeStore(slug);
     if (!UUID_RE.test(productId))
       throw new NotFoundException('Product not found');
-    const { data, error } = await this.onSale(String(store.id), 'id')
+    const { data, error } = await this.onSale(String(store.id), 'id, title')
       .eq('id', productId)
       .maybeSingle<Row>();
     if (error) return fail(this.logger, 'public product', error);
     if (!data) throw new NotFoundException('Product not found');
-    return { sellerId: String(store.id) };
+    return {
+      sellerId: String(store.id),
+      title: typeof data.title === 'string' ? data.title : '',
+    };
   }
 
   /** Counts a view or a click. A counting failure never reaches the shopper. */
@@ -129,7 +195,7 @@ export class StoreService {
   }
 
   async ask(slug: string, productId: string, userId: string, question: string) {
-    const { sellerId } = await this.publicProduct(slug, productId);
+    const { sellerId, title } = await this.publicProduct(slug, productId);
     const off = () =>
       new ServiceUnavailableException('Questions are not switched on yet.');
     const open = await this.supabase.client
@@ -160,6 +226,7 @@ export class StoreService {
         };
       return fail(this.logger, 'ask insert', error);
     }
+    void this.mail?.newQuestion(sellerId, title, question);
     return { sent: true };
   }
 }

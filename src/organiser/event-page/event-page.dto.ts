@@ -165,11 +165,29 @@ export class VenueExtrasDto {
   @Optional() @IsString() @MaxLength(20) lng?: string;
 }
 
+export const REEL_URL =
+  /^https:\/\/(www\.)?instagram\.com\/(reel|reels|p)\/[A-Za-z0-9_-]{5,40}\/?(\?[^\s"'<>]*)?$/;
+
 export class InclusionExtrasDto {
   @Optional() @stringList(30, 80) included?: string[];
   @Optional() @stringList(30, 80) amenities?: string[];
   @Optional() @stringList(30, 80) excludes?: string[];
   @Optional() @stringList(30, 120) custom?: string[];
+  @Url() size_chart_url?: string;
+  @Optional()
+  @IsArray()
+  @ArrayMaxSize(6)
+  @Matches(REEL_URL, { each: true, message: 'Use Instagram reel links' })
+  reels?: string[];
+  /** Websites allowed to frame the event's widget; none means any website. */
+  @Optional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @Matches(/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/, {
+    each: true,
+    message: 'Write each website as a domain such as example.com',
+  })
+  embed_domains?: string[];
 }
 
 export class EarlyBirdDto {

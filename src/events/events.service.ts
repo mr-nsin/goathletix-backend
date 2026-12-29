@@ -29,6 +29,7 @@ import { isSlugShaped } from '../common/event-slug';
 import { shapeCourses } from '../organiser/event-page/course.logic';
 import { cleanRules } from '../payments/refund-rules';
 import { buyerFeePct } from '../registrations/sale-rules';
+import { bundleContents, salesEndAt } from '../registrations/sales-extras';
 
 /** Search, pixel and news settings of the event form (20261211000031), asked for with the page and dropped if absent. */
 const PAGE_META_COLUMNS =
@@ -1056,6 +1057,9 @@ export class EventsService {
       landingRows,
       landingDefaultRows,
       switchRows,
+      salesEnd,
+      bundles,
+      idProofRows,
       ruleRows,
       addonRows,
     ] = await Promise.all([
@@ -1235,6 +1239,16 @@ export class EventsService {
           .select('buyer_details_only, show_remaining, application_based')
           .eq('event_id', id),
       ),
+      salesEndAt(client, id),
+      bundleContents(client, id),
+      this.safeChildRows<{ require_id_proof: unknown }>(
+        'findDetails:event_settings.require_id_proof',
+        () =>
+          client
+            .from('event_settings')
+            .select('require_id_proof')
+            .eq('event_id', id),
+      ),
       this.safeChildRows<{ cancellation_rules: unknown }>(
         'findDetails:event_settings.cancellation_rules',
         () =>
@@ -1345,7 +1359,10 @@ export class EventsService {
     return {
       data: {
         courses: shapeCourses(courses),
-        event,
+        // The organiser's exact sales end, when set, is the close the page shows.
+        event: salesEnd
+          ? { ...event, registration_closes_at: salesEnd }
+          : event,
         organizer: await this.withBranding(organizer),
         ticket_types: ticketTypes,
         media: mergeUnique(
@@ -1422,6 +1439,7 @@ export class EventsService {
         buyer_details_only: switchRows[0]?.buyer_details_only === true,
         show_remaining: switchRows[0]?.show_remaining === true,
         application_based: switchRows[0]?.application_based === true,
+        require_id_proof: idProofRows[0]?.require_id_proof === true,
         buyer_fee_pct: buyerFeePct({
           fee_paid_by: fee_paid_by as string | null | undefined,
           platform_fee_pct: platform_fee_pct as string | null | undefined,
@@ -1435,7 +1453,10 @@ export class EventsService {
           news_url: news_url ?? null,
         },
         refund_rules: cleanRules(ruleRows[0]?.cancellation_rules),
-        addons: addonRows,
+        addons: addonRows.map((a) => ({
+          ...a,
+          includes: bundles.get(a.id) ?? [],
+        })),
         // Only a published, valid config is exposed; null means the Classic page.
         landing:
           publishedLandingOrNull(landingRows[0]?.landing) ??

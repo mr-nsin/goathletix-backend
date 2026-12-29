@@ -1,3 +1,4 @@
+import { LOCKABLE_FIELDS } from '../../../registrations/changes-window';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -72,6 +73,7 @@ export class SettingsDto {
   @IsOptional() @IsBoolean() allowOfflineRegistration?: boolean;
   @IsOptional() @IsBoolean() allowBulkUpload?: boolean;
   @IsOptional() @IsBoolean() allowCoupons?: boolean;
+  @IsOptional() @IsBoolean() requireIdProof?: boolean;
   @IsOptional() @IsBoolean() notifyEmail?: boolean;
   @IsOptional() @IsBoolean() notifySms?: boolean;
   @IsOptional() @IsBoolean() notifyWhatsapp?: boolean;
@@ -88,6 +90,18 @@ export class SettingsDto {
   @ArrayUnique()
   @Matches(STATION_KEY, { each: true })
   eventDayStations?: string[];
+
+  /** Details participants may not change themselves. Needs supabase/pending/*_organiser_field_locks.sql. */
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(LOCKABLE_FIELDS, { each: true })
+  lockedFields?: string[];
+
+  /** Exact end of online sales, replacing the registration close date; null goes back to the date. */
+  @ValidateIf((_, v) => v !== undefined && v !== null)
+  @IsDateString()
+  salesEndAt?: string | null;
 
   /** null clears the lock. */
   @ValidateIf((_, v) => v !== undefined && v !== null)
@@ -107,6 +121,13 @@ export class FeeItemDto {
   @IsString() @Length(2, 80) name!: string;
   @Type(() => Number) @IsInt() @Min(0) @Max(100_000_000) amountInr!: number;
   @IsOptional() @IsBoolean() isActive?: boolean;
+  /** For an add-on sold as a bundle: what it contains. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @Length(1, 60, { each: true })
+  bundleItems?: string[];
 }
 
 export class FeesDto {

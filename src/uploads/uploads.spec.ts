@@ -23,6 +23,7 @@ function setup(uploadError: string | null = null) {
       },
     ],
     participants: [{ id: 'p1', photo_path: 'e1/t1.png' }],
+    events: [{ id: 'e1', publication_status: 'published' }],
   });
   const upload = jest.fn().mockResolvedValue({
     error: uploadError ? { message: uploadError } : null,
@@ -37,7 +38,11 @@ function setup(uploadError: string | null = null) {
         Promise.resolve({ data: { signedUrl: `https://s/${p}` }, error: null }),
     }),
   };
-  return { service: new UploadsService(db as never), upload };
+  return {
+    service: new UploadsService(db as never),
+    upload,
+    tables: db.tables,
+  };
 }
 
 describe('uploads', () => {
@@ -90,5 +95,31 @@ describe('uploads', () => {
     await expect(
       s.service.participantPhotoForOrganiser('org1', 'e1', 't1'),
     ).resolves.toEqual({ url: 'https://s/e1/t1.png' });
+  });
+
+  it('OrganiserUploadsController.idProof refuses another organiser', async () => {
+    const s = setup();
+    await expect(
+      s.service.idProofForOrganiser('org2', 'e1', 't1', 'u'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('takes an ID document only for a published event that asks, and only images or PDF', async () => {
+    const s = setup();
+    const pdf = { buffer: Buffer.from('%PDF-1.7 0123456789'), size: 19 };
+    await expect(s.service.idProof('e9', pdf)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(s.service.idProof('e1', pdf)).rejects.toThrow('does not ask');
+    s.tables.event_settings = [{ event_id: 'e1', require_id_proof: true }];
+    await expect(
+      s.service.idProof('e1', {
+        buffer: Buffer.from('plain text here'),
+        size: 1,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(s.service.idProof('e1', pdf)).resolves.toEqual({
+      ref: expect.stringMatching(/^[a-f0-9-]{36}\.pdf$/) as string,
+    });
   });
 });

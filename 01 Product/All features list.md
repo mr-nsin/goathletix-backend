@@ -10,6 +10,8 @@ updated: 2026-12-28
 Every GoAthletix feature by role, with what is left to build. Read from the code on 28 December 2026 (both repos).
 Organiser rows summarise `goathletix-frontend/docs/22-organiser-status.md` and `23-organiser-dashboard-plan.md`.
 
+> **Partly out of date (2026-12-29):** written before the payments, email, uploads and seller launch work (`c1315d9`, `2bd5d8a`). For sellers, use GA-078.
+
 ## How to read it
 
 - **Built**: the screen and, where needed, the server side exist in code. It does **not** mean anyone has tried it signed in.

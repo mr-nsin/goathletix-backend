@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { PublicThrottleModule } from '../common/throttle/public-throttle.module';
 import { OrganiserManagerGuard } from './organiser.guard';
+import { EventUpdatesController } from './event-updates/event-updates.controller';
+import { EventUpdatesService } from './event-updates/event-updates.service';
 import {
   PublicRacePhotosController,
   RacePhotosController,
@@ -25,12 +27,14 @@ import { WebhooksService } from './webhooks/webhooks.service';
     PublicSeriesController,
     RacePhotosController,
     PublicRacePhotosController,
+    EventUpdatesController,
   ],
   providers: [
     WebhooksService,
     WebhookDispatcher,
     SeriesService,
     RacePhotosService,
+    EventUpdatesService,
     OrganiserManagerGuard,
   ],
 })

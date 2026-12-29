@@ -16,6 +16,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { ID_PROOF_REF } from '../../uploads/id-proof';
 
 const PHONE = /^[+\d][\d\s-]{8,16}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -50,6 +51,10 @@ export class SeatDto {
   @ArrayMaxSize(10)
   @IsUUID(undefined, { each: true })
   addons?: string[];
+  /** The file name from POST /events/:id/id-proof, for events that ask for one. */
+  @IsOptional()
+  @Matches(ID_PROOF_REF, { message: 'id_proof is not a valid upload' })
+  id_proof?: string;
   /** Team entries only: the team's name and head count. */
   @IsOptional() @IsString() @Length(2, 60) team_name?: string;
   @IsOptional() @IsInt() @Min(1) @Max(50) team_size?: number;

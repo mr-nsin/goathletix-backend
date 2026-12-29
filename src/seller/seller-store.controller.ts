@@ -10,8 +10,13 @@ import {
   Post,
   Put,
   Query,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { MAX_IMAGE_BYTES } from '../uploads/image';
+import type { UploadedImage } from '../uploads/uploads.service';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
 import type { AuthUser } from '../auth/supabase-auth.guard';
@@ -47,6 +52,7 @@ import { SellerProductsService } from './seller-products.service';
 import { SellerManagerGuard } from './seller.guard';
 import { RequireSellerPermission } from './seller.permissions';
 import { SellerService } from './seller.service';
+import { SellerUploadsService } from './seller-uploads.service';
 import { StockDto } from './dto/stock.dto';
 
 /** Everything for one store. The guard proves the caller belongs to :sellerId before any handler runs. */
@@ -61,7 +67,24 @@ export class SellerStoreController {
     private readonly coupons: SellerCouponsService,
     private readonly engage: SellerEngageService,
     private readonly members: SellerTeamService,
+    private readonly uploads: SellerUploadsService,
   ) {}
+
+  /** kind: product-photo, logo or banner. Answers with a public https link to save on the record. */
+  @RequireSellerPermission('products.write')
+  @Post('uploads')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_IMAGE_BYTES, files: 1, fields: 0 },
+    }),
+  )
+  upload(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Query('kind') kind: string,
+    @UploadedFile() file: UploadedImage,
+  ) {
+    return this.uploads.image(sellerId, kind, file);
+  }
 
   @RequireSellerPermission('profile.read')
   @Get('profile')

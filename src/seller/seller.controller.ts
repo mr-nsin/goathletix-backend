@@ -12,6 +12,7 @@ import type { AuthUser } from '../auth/supabase-auth.guard';
 import { ApplyDto } from './dto/seller.dto';
 import { AcceptSellerInviteDto } from './dto/seller-ops.dto';
 import { SellerTeamService } from './seller-team.service';
+import { sellerAgreement } from './seller-agreement';
 import { SellerService } from './seller.service';
 
 /** The signed-in user's own sellers, and applying to become one. */
@@ -28,6 +29,12 @@ export class SellerController {
   @HttpCode(200)
   accept(@CurrentUser() user: AuthUser, @Body() dto: AcceptSellerInviteDto) {
     return this.members.accept(user, dto.token);
+  }
+
+  /** The configured seller agreement, or a draft with nothing to accept. */
+  @Get('agreement')
+  agreement() {
+    return sellerAgreement();
   }
 
   @Get('me')

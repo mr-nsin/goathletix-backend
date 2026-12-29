@@ -46,7 +46,9 @@ export function fakeSupabase(respond: (q: Query) => unknown = () => null): {
     return self;
   };
   return {
-    supabase: { client: { from } } as unknown as SupabaseService,
+    supabase: {
+      client: { from, rpc: () => Promise.resolve({ data: null, error: null }) },
+    } as unknown as SupabaseService,
     queries,
   };
 }

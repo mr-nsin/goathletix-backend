@@ -13,7 +13,7 @@ import type {
   ListTasksQueryDto,
   UpdateTaskDto,
 } from './dto/workspace.dto';
-import { BEFORE_EVENT_DAY, isMissingTable, shiftDay } from './workspace.logic';
+import { isMissingTable, shiftDay, TASK_PACKS } from './workspace.logic';
 
 interface DbError {
   code?: string;
@@ -128,14 +128,15 @@ export class TasksService {
     return { id: taskId, deleted: true };
   }
 
-  /** Adds the "Before event day" checklist. Due dates count back from the event date when there is an event with a date. */
+  /** Adds a starter checklist, "Before event day" unless another pack is asked for. Due dates count back from the event date when there is an event with a date. */
   async addTemplate(
     organizerId: string,
     userId: string,
     eventId: string | undefined,
+    pack: keyof typeof TASK_PACKS = 'before',
   ) {
     const day = eventId ? await this.eventDay(organizerId, eventId) : null;
-    const rows = BEFORE_EVENT_DAY.map((t) => ({
+    const rows = TASK_PACKS[pack].map((t) => ({
       organizer_id: organizerId,
       event_id: eventId ?? null,
       title: t.title,

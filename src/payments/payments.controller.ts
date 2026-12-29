@@ -97,6 +97,27 @@ export class RefundsController {
   }
 
   @RequirePermission('payments.mark')
+  @Get('refund-all')
+  previewAll(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+  ) {
+    return this.refunds.eventRefundPreview(organizerId, eventId);
+  }
+
+  /** Cancelled events only. Sends one batch; the answer says how many are left. */
+  @RequirePermission('payments.mark')
+  @Post('refund-all')
+  @HttpCode(200)
+  refundAll(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.refunds.refundCancelledEvent(organizerId, eventId, user.id);
+  }
+
+  @RequirePermission('payments.mark')
   @Post('cancellations/:cancellationId/refund')
   @HttpCode(200)
   send(

@@ -145,3 +145,53 @@ export const BEFORE_EVENT_DAY: readonly TemplateTask[] = [
     priority: 'high',
   },
 ];
+
+const RACE_DAY: readonly TemplateTask[] = [
+  {
+    title: 'Brief volunteers and hand out their posts',
+    offset: 0,
+    priority: 'high',
+  },
+  {
+    title: 'Set up the check-in and kit desks and test the scanners',
+    offset: 0,
+    priority: 'high',
+  },
+  {
+    title: 'Confirm medical cover and emergency contacts are on site',
+    offset: 0,
+    priority: 'high',
+  },
+  { title: 'Check signs, water and toilets', offset: 0, priority: 'normal' },
+  {
+    title: 'Record finishers, winners and incidents',
+    offset: 0,
+    priority: 'normal',
+  },
+];
+
+const AFTER_EVENT: readonly TemplateTask[] = [
+  { title: 'Publish results', offset: 1, priority: 'high' },
+  { title: 'Send certificates', offset: 3, priority: 'normal' },
+  {
+    title: 'Share photos and thank participants, volunteers and sponsors',
+    offset: 3,
+    priority: 'normal',
+  },
+  {
+    title: 'Read feedback and note what to change next time',
+    offset: 7,
+    priority: 'normal',
+  },
+  {
+    title: 'Settle vendor payments and pending refunds',
+    offset: 7,
+    priority: 'high',
+  },
+];
+
+export const TASK_PACKS = {
+  before: BEFORE_EVENT_DAY,
+  race_day: RACE_DAY,
+  after: AFTER_EVENT,
+};

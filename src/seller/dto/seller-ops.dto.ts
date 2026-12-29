@@ -14,6 +14,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import { AGE_GROUPS, PRODUCT_CATEGORIES, SPORT_TYPES } from '../seller.logic';
 
 const Optional = () => ValidateIf((_, v) => v !== undefined);
 const Clearable = () => ValidateIf((_, v) => v !== undefined && v !== null);
@@ -163,6 +164,30 @@ export class KycDto {
   @trim() @IsString() @Length(2, 80) state!: string;
   @Matches(/^[1-9][0-9]{5}$/, { message: 'PIN code is 6 digits' })
   pincode!: string;
+
+  /* PAN and bank are needed once; left out, what is on file stays. Never logged or returned. */
+  @Optional()
+  @upper()
+  @Matches(/^[A-Z]{5}[0-9]{4}[A-Z]$/, {
+    message: 'That PAN is not in the right format',
+  })
+  pan?: string;
+  @Optional() @trim() @IsString() @Length(2, 120) account_holder?: string;
+  @Optional() @trim() @IsString() @Length(2, 120) bank_name?: string;
+  @Optional()
+  @upper()
+  @Matches(/^[A-Z]{4}0[A-Z0-9]{6}$/, {
+    message: 'That IFSC is not in the right format',
+  })
+  ifsc?: string;
+  /** Only the last four digits are kept. */
+  @Optional()
+  @trim()
+  @Matches(/^[0-9]{9,18}$/, { message: 'Account number is 9 to 18 digits' })
+  account_number?: string;
+  @Optional() @trim() @IsString() @MaxLength(60) upi_id?: string;
+  /** The seller agreement version ticked on the form, when one is configured. */
+  @Optional() @IsString() @Length(1, 40) agreement_version?: string;
 }
 
 export class DaysQueryDto {
@@ -172,6 +197,15 @@ export class DaysQueryDto {
 /* ----- public store ----- */
 export class TrackDto {
   @IsIn(['impressions', 'clicks']) metric!: 'impressions' | 'clicks';
+}
+
+export class ShopQueryDto {
+  @Optional() @trim() @IsString() @MaxLength(80) q?: string;
+  @Optional() @IsIn(PRODUCT_CATEGORIES) category?: string;
+  @Optional() @IsIn(SPORT_TYPES) sport?: string;
+  @Optional() @IsIn(AGE_GROUPS) age?: string;
+  @Optional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) page?: number;
+  @Optional() @Type(() => Number) @IsInt() @Min(1) @Max(48) limit?: number;
 }
 
 /* ----- platform staff ----- */

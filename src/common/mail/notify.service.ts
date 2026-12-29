@@ -98,6 +98,55 @@ export class NotifyService {
     });
   }
 
+  /** One ticket's link again. `no_email`: neither the participant nor the buyer left an address. */
+  async resendTicket(
+    organizerId: string,
+    ticketId: string,
+  ): Promise<'sent' | 'skipped' | 'failed' | 'no_email'> {
+    let outcome: 'sent' | 'skipped' | 'failed' | 'no_email' = 'failed';
+    await this.safely('resend', async () => {
+      const found = await this.supabase.client
+        .from('tickets')
+        .select('order_id')
+        .eq('id', ticketId)
+        .maybeSingle<{ order_id: string }>();
+      if (found.error) throw new Error(found.error.message);
+      const order = found.data && (await this.order(found.data.order_id));
+      const t = order?.tickets?.find((x) => x.id === ticketId);
+      if (!order || !t || order.events?.organizer_id !== organizerId) return;
+      const to = t.participants?.email?.trim() || order.buyer_email?.trim();
+      if (!to) {
+        outcome = 'no_email';
+        return;
+      }
+      const name = t.participants?.full_name ?? order.buyer_name ?? 'there';
+      outcome = await this.deliver(
+        to,
+        bookingMessage({
+          name,
+          event: order.events.event_name,
+          orderNumber: order.order_number,
+          totalInr: order.total_inr,
+          tickets: [
+            {
+              name,
+              number: t.ticket_number,
+              url: `${siteUrl()}/t/${t.qr_token}`,
+            },
+          ],
+        }),
+        {
+          organizerId,
+          eventId: order.event_context_id,
+          ticketId: t.id,
+          participantId: t.participant_id,
+          kind: 'confirmation',
+        },
+      );
+    });
+    return outcome;
+  }
+
   async refund(
     orderId: string,
     amountInr: number,
@@ -213,7 +262,7 @@ export class NotifyService {
 
   private async deliver(to: string, message: Message, log: LogContext) {
     const result = await this.mail.send({ to, ...message });
-    if (!log.organizerId) return;
+    if (!log.organizerId) return result.status;
     const { error } = await this.supabase.client
       .from('notification_log')
       .insert({
@@ -238,6 +287,7 @@ export class NotifyService {
       });
     if (error)
       this.logger.warn(`notification_log: ${error.code ?? error.message}`);
+    return result.status;
   }
 
   private async safely(what: string, run: () => Promise<unknown>) {

@@ -85,4 +85,14 @@ export class ImportParticipantsDto {
   @IsOptional()
   @IsBoolean()
   allOrNothing?: boolean;
+
+  /** Where the file came from, shown in the upload history. */
+  @IsOptional()
+  @IsIn(['townscript', 'indiarunning', 'insider', 'goathletix', 'other'])
+  source?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  fileName?: string;
 }

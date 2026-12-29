@@ -29,6 +29,7 @@ import {
 import { InsightsService } from './insights.service';
 import { LuckyDrawService } from './lucky-draw.service';
 import { TrackingLinksService } from './tracking-links.service';
+import { TrafficService } from './traffic.service';
 
 /** Insights, tracking links (campaigns, affiliates, referrals) and the lucky draw of one organiser. */
 @Controller('organiser/:organizerId')
@@ -38,6 +39,7 @@ export class GrowthController {
     private readonly insights: InsightsService,
     private readonly links: TrackingLinksService,
     private readonly draws: LuckyDrawService,
+    private readonly traffic: TrafficService,
   ) {}
 
   @Get('insights')
@@ -48,6 +50,16 @@ export class GrowthController {
     @Query() query: InsightsQueryDto,
   ) {
     return this.insights.insights(organizerId, query);
+  }
+
+  @Get('traffic')
+  @RequirePermission('finance.read')
+  @Header('Cache-Control', 'no-store')
+  trafficReport(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Query() query: InsightsQueryDto,
+  ) {
+    return this.traffic.report(organizerId, query);
   }
 
   @Get('tracking-links')

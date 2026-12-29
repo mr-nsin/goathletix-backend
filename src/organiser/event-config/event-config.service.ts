@@ -92,6 +92,9 @@ const SETTINGS_DEFAULTS: Row = {
   notify_sms: false,
   notify_whatsapp: false,
   confirmation_template: 'classic',
+  locked_fields: [],
+  require_id_proof: false,
+  sales_end_at: null,
 };
 
 const SETTINGS_MAP: Record<string, string> = {
@@ -113,10 +116,19 @@ const SETTINGS_MAP: Record<string, string> = {
   editLockedAt: 'edit_locked_at',
   eventDayStations: 'event_day_stations',
   confirmationTemplate: 'confirmation_template',
+  lockedFields: 'locked_fields',
+  requireIdProof: 'require_id_proof',
+  salesEndAt: 'sales_end_at',
 };
 
 /** Columns that exist only once supabase/pending/*_event_form_fields.sql is applied. */
-const PENDING_SETTINGS = ['event_day_stations', 'confirmation_template'];
+const PENDING_SETTINGS = [
+  'event_day_stations',
+  'confirmation_template',
+  'locked_fields',
+  'require_id_proof',
+  'sales_end_at',
+];
 const PENDING_FORM = ['show_if'];
 
 const without = (row: Row, keys: string[]): Row => {
@@ -525,6 +537,10 @@ export class EventConfigService {
       amount_inr: i.amountInr,
       is_active: i.isActive ?? true,
       sort_order: n,
+      // Only sent when a bundle is used, so fees keep saving before the SQL is applied.
+      ...(dto.items.some((x) => x.bundleItems?.length)
+        ? { bundle_items: i.kind === 'addon' ? (i.bundleItems ?? null) : null }
+        : {}),
     }));
     const saved = await this.replaceSet(
       'event_fee_items',

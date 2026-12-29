@@ -16,7 +16,12 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
-import { PRODUCT_CATEGORIES, REVIEW_STATUSES } from '../seller.logic';
+import {
+  AGE_GROUPS,
+  SPORT_TYPES,
+  PRODUCT_CATEGORIES,
+  REVIEW_STATUSES,
+} from '../seller.logic';
 
 /** Skips validation only when the field is absent; null is still checked. */
 const Optional = () => ValidateIf((_, value) => value !== undefined);
@@ -91,6 +96,16 @@ class ProductFields {
   image_urls?: string[];
   @Clearable() @IsUrl(HTTPS) @MaxLength(500) external_url?: string | null;
   @Optional() @IsIn(['external_link', 'checkout']) purchase_mode?: string;
+  @Optional()
+  @IsArray()
+  @ArrayMaxSize(14)
+  @IsIn(SPORT_TYPES, { each: true })
+  sport_types?: string[];
+  @Optional()
+  @IsArray()
+  @ArrayMaxSize(6)
+  @IsIn(AGE_GROUPS, { each: true })
+  age_categories?: string[];
   @Clearable()
   @Type(() => Number)
   @IsInt()

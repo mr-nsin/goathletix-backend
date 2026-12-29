@@ -1,10 +1,17 @@
 # Active Context: GoAthletix
 
-**Last reconciled: 2026-12-28.** This file is the session entry point — read it first, before reading
+**Last reconciled: 2026-12-29.** This file is the session entry point — read it first, before reading
 code. It is deliberately short. Keep it that way: it is loaded every session, so every line costs
 context. Detail belongs in the linked notes, not here.
 
-## Current state (2026-12-28) — read this first
+## Current state (2026-12-29) — read this first
+
+- **2026-12-29 second round, uncommitted:** organiser participant hub, import undo, field locks, ID proof, size chart, favicon, reels, add-on bundles, sale end time, traffic reports, embed domains; seller shop links, emails, agreement mechanism. Not built: add-on links after registration, category upgrade, group link, winner verification, API docs (no endpoint accepts API keys). **SQL `20270103000001`, `20270104000001`-`000007`, `20270105000001` applied and verified 2026-12-29.** Backend 1404, frontend 496 tests pass; no `next build`, nothing rendered.
+
+- **2026-12-29, uncommitted:** organiser items built (refund everyone, double-payment guard, ticket resend, report sections, event updates; SQL `20270102000001` applied, verified). Seller KYC onboarding, PAN in Vault, bank details, `/shop`, tags and CSV import built; **SQL `20270103000001_seller_kyc.sql` NOT applied**, and production boot stops at the schema check until it is. Backend 1381 and frontend 494 tests pass. Nothing rendered or tried signed in.
+
+- **Seller rule (owner 2026-12-29):** a store is onboarded only after KYC and approved from the admin portal only. The API now refuses to activate a store without verified KYC, and rejecting KYC suspends a live store. The pulled `/staff/marketplace` page still exists; approvals belong in the admin portal (GA-073).
+- **2026-12-29:** `c1315d9` / `2bd5d8a` added online payments, email, uploads and seller launch; SQL `20261231000001`, `000002`, `20270101000001` applied and verified over the API. Payment and email env names: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` (presence in `.env` not checked). Parts of the half-built list and of `01 Product/All features list.md` predate these commits.
 
 - **Organiser, half-built (audit 2026-12-28):** no mark-paid button, add-ons not sold at checkout, cancellation refund rules
   unused, SEO/pixel fields ignored, participant team members have no screen. Full list: frontend `docs/22`.
@@ -28,9 +35,9 @@ Branch `feat/implement-main-page-mockup` in both repos, pushed. Checks and count
 - **Next after seller:** coach and academy, then the admin console (GA-073; PAN review lives there, no `/staff` pages).
 - **GA-076 (2026-12-24):** surveys, public forms, organiser page, find ticket, questions, privacy and DNS re-check built and pushed;
   SQL `20261228000001` and `20261229000010`-`000013` applied. Signed-in screens not tested.
-- **SQL:** nothing pending as of 2026-12-24.
+- **SQL:** nothing pending as of 2026-12-29.
 - **Never checked:** any signed-in screen against the live database, a real custom domain, a real store.
-- **Waiting on the owner:** payment, email, WhatsApp/SMS and file-storage providers; hosting and certificates; an organiser test
+- **Waiting on the owner:** payment and email keys, WhatsApp/SMS provider; hosting and certificates; an organiser test
   account; whether organiser contact email/phone may stay publicly readable; service-role key rotation (GA-000) if not done.
 - **Events and Reports redesign (2026-12-24, uncommitted):** `/organiser/events` is a card list (`pagekit/EventCards`); Reports has
   sections with per-section CSV (`/organiser/:id/[events/:eventId/]reports/sections[.csv]`, audited `report.export`, no SQL).

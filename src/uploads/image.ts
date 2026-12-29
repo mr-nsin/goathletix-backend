@@ -7,6 +7,18 @@ export interface ImageType {
   mime: 'image/jpeg' | 'image/png' | 'image/webp';
 }
 
+export interface DocumentType {
+  ext: ImageType['ext'] | 'pdf';
+  mime: ImageType['mime'] | 'application/pdf';
+}
+
+/** An ID document: a photo of it, or a PDF. */
+export function sniffDocument(buf: Buffer): DocumentType | null {
+  if (buf.length >= 12 && buf.toString('ascii', 0, 5) === '%PDF-')
+    return { ext: 'pdf', mime: 'application/pdf' };
+  return sniffImage(buf);
+}
+
 export function sniffImage(buf: Buffer): ImageType | null {
   if (buf.length < 12) return null;
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff)

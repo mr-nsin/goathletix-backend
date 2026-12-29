@@ -47,6 +47,7 @@ import { HelpModule } from './organiser/help/help.module';
 import { NotificationsModule } from './organiser/notifications/notifications.module';
 import { DiscountsModule } from './organiser/discounts/discounts.module';
 import { VirtualModule } from './organiser/virtual/virtual.module';
+import { ParticipantSelfServiceModule } from './participant-hub/participant-hub.module';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { VirtualModule } from './organiser/virtual/virtual.module';
     UploadsModule,
     DiscountsModule,
     VirtualModule,
+    ParticipantSelfServiceModule,
     HealthModule,
     ReachModule,
     HelpModule,

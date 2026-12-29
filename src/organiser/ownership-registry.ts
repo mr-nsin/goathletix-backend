@@ -22,9 +22,29 @@ const W = (id: string): OwnershipEntry => ({
 });
 
 export const OWNERSHIP: Record<string, OwnershipEntry> = {
+  'EventUpdatesController.list': {
+    spec: 'event-updates/event-updates.spec.ts',
+    test: 'EventUpdatesController.list',
+  },
+  'EventUpdatesController.post': {
+    spec: 'event-updates/event-updates.spec.ts',
+    test: 'EventUpdatesController.post',
+  },
+  'EventUpdatesController.remove': {
+    spec: 'event-updates/event-updates.spec.ts',
+    test: 'EventUpdatesController.remove',
+  },
   'RefundsController.quote': {
     spec: '../payments/refunds.spec.ts',
     test: 'RefundsController.quote',
+  },
+  'RefundsController.previewAll': {
+    spec: '../payments/refunds.spec.ts',
+    test: 'RefundsController.previewAll',
+  },
+  'RefundsController.refundAll': {
+    spec: '../payments/refunds.spec.ts',
+    test: 'RefundsController.refundAll',
   },
   'RefundsController.send': {
     spec: '../payments/refunds.spec.ts',
@@ -33,6 +53,10 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'OrganiserUploadsController.upload': {
     spec: '../uploads/uploads.spec.ts',
     test: 'OrganiserUploadsController.upload',
+  },
+  'OrganiserUploadsController.idProof': {
+    spec: '../uploads/uploads.spec.ts',
+    test: 'OrganiserUploadsController.idProof',
   },
   'OrganiserUploadsController.photo': {
     spec: '../uploads/uploads.spec.ts',
@@ -158,6 +182,15 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'ParticipantsAdminController.import': tenant(
     'ParticipantsAdminController.import',
   ),
+  'ParticipantsAdminController.imports': tenant(
+    'ParticipantsAdminController.imports',
+  ),
+  'ParticipantsAdminController.rollback': tenant(
+    'ParticipantsAdminController.rollback',
+  ),
+  'ParticipantsAdminController.completeness': tenant(
+    'ParticipantsAdminController.completeness',
+  ),
   'ParticipantsAdminController.export': tenant(
     'ParticipantsAdminController.export',
   ),
@@ -166,6 +199,9 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   ),
   'RegistrationsAdminController.markPaid': tenant(
     'RegistrationsAdminController.markPaid',
+  ),
+  'RegistrationsAdminController.resendTicket': tenant(
+    'RegistrationsAdminController.resendTicket',
   ),
   'RegistrationsAdminController.moveTicketType': tenant(
     'RegistrationsAdminController.moveTicketType',
@@ -201,6 +237,7 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
     'ReportsController.participantsCsv',
   ),
   'GrowthController.insightsReport': tenant('GrowthController.insightsReport'),
+  'GrowthController.trafficReport': tenant('GrowthController.trafficReport'),
   'GrowthController.listLinks': tenant('GrowthController.listLinks'),
   'GrowthController.createLink': tenant('GrowthController.createLink'),
   'GrowthController.updateLink': tenant('GrowthController.updateLink'),

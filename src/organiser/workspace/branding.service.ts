@@ -37,10 +37,13 @@ const SOCIAL = [
 const BRAND = ['brand_color'];
 /** The public page fields, supabase/pending/20261229000011_organiser_public_profile.sql. */
 const PUBLIC = ['tagline', 'public_email', 'public_phone', 'gallery_urls'];
+/** Arrives with supabase/pending/20270104000005_organiser_favicon.sql. */
+const ICON = ['favicon_url'];
 
 /** DTO field -> column, for the address fields (all https only). */
 const URL_FIELDS: Array<[keyof BrandingDto, string, string]> = [
   ['logoUrl', 'logo_url', 'The logo address'],
+  ['faviconUrl', 'favicon_url', 'The icon address'],
   ['websiteUrl', 'website_url', 'The website'],
   ['instagramUrl', 'instagram_url', 'The Instagram link'],
   ['facebookUrl', 'facebook_url', 'The Facebook link'],
@@ -129,6 +132,7 @@ export class BrandingService {
 
   async get(organizerId: string) {
     const tiers = [
+      [...BASE, ...SOCIAL, ...BRAND, ...PUBLIC, ...ICON],
       [...BASE, ...SOCIAL, ...BRAND, ...PUBLIC],
       [...BASE, ...SOCIAL, ...BRAND],
       [...BASE, ...SOCIAL],
@@ -151,6 +155,7 @@ export class BrandingService {
           social: columns.includes('facebook_url'),
           brand_color: columns.includes('brand_color'),
           public_page: columns.includes('tagline'),
+          favicon: columns.includes('favicon_url'),
         },
       };
     }
@@ -166,7 +171,7 @@ export class BrandingService {
     const skipped: string[] = [];
     let row = { ...wanted };
     // Only the groups this save touches, newest database update first; null is the last try.
-    const groups = [PUBLIC, BRAND, SOCIAL].filter((g) =>
+    const groups = [ICON, PUBLIC, BRAND, SOCIAL].filter((g) =>
       g.some((column) => column in wanted),
     );
     for (const drop of [...groups, null]) {

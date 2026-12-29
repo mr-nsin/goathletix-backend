@@ -8,6 +8,7 @@ import { GrowthController } from './growth.controller';
 import { InsightsService } from './insights.service';
 import { LuckyDrawService } from './lucky-draw.service';
 import { TrackingLinksService } from './tracking-links.service';
+import { TrafficService } from './traffic.service';
 
 /** Insights, tracking links and lucky draw. Import this module in AppModule. */
 @Module({
@@ -18,6 +19,7 @@ import { TrackingLinksService } from './tracking-links.service';
     ClickTrackingService,
     TrackingLinksService,
     LuckyDrawService,
+    TrafficService,
     OrganiserManagerGuard,
   ],
 })

@@ -6,6 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -14,8 +15,21 @@ import { SupabaseAuthGuard } from '../../auth/supabase-auth.guard';
 import type { AuthUser } from '../../auth/supabase-auth.guard';
 import { PublicThrottleGuard } from '../../common/throttle/public-throttle.guard';
 import { PUBLIC_READS_PER_MINUTE } from '../../common/throttle/public-throttle.module';
-import { AskDto, TrackDto } from '../dto/seller-ops.dto';
+import { AskDto, ShopQueryDto, TrackDto } from '../dto/seller-ops.dto';
 import { StoreService } from './store.service';
+
+/** The public catalogue across every approved store. */
+@Controller('shop')
+@UseGuards(PublicThrottleGuard)
+export class ShopController {
+  constructor(private readonly stores: StoreService) {}
+
+  @Get('products')
+  @Throttle({ default: { limit: PUBLIC_READS_PER_MINUTE, ttl: 60_000 } })
+  products(@Query() query: ShopQueryDto) {
+    return this.stores.shop(query);
+  }
+}
 
 /** Public store pages. */
 @Controller('stores/:slug')

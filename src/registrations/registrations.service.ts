@@ -81,6 +81,9 @@ import {
   type DivisionRow,
   type TeamTicket,
 } from './registration-config';
+import { requiresIdProof } from '../uploads/id-proof';
+import { addonLineName, bundleContents, salesEndAt } from './sales-extras';
+import { DOCUMENT_BUCKET } from '../uploads/uploads.service';
 
 interface EventRow {
   id: string;
@@ -243,6 +246,8 @@ export class RegistrationsService {
       ? await assertOnSpot(client, ev.id, dto.onspot_token)
       : false;
     if (!desk) {
+      ev.registration_closes_at =
+        (await salesEndAt(client, ev.id)) ?? ev.registration_closes_at;
       if (ev.registration_opens_at && new Date(ev.registration_opens_at) > now)
         throw new UnprocessableEntityException(
           'Registration has not opened yet',
@@ -327,6 +332,9 @@ export class RegistrationsService {
     const survey_ = surveyRows(survey, dto.survey_answers);
     if (survey_.error) problems.push(survey_.error);
     const prices: number[] = [];
+    const bundles = dto.seats.some((s) => s.addons?.length)
+      ? await bundleContents(client, ev.id)
+      : new Map<string, string[]>();
     const addonOffer = new Map(
       (fees ?? [])
         .filter((f) => f.kind === 'addon' && f.is_active && f.id)
@@ -384,7 +392,7 @@ export class RegistrationsService {
           addons.push({
             seat: i,
             fee_item_id: id,
-            name: item.name,
+            name: addonLineName(item.name, bundles.get(id)),
             amount_inr: item.amount_inr,
           });
       }
@@ -477,6 +485,8 @@ export class RegistrationsService {
       addons.reduce((n, a) => n + a.amount_inr, 0),
     );
     if (addons.length) await this.assertAddonsStored(client);
+    if (!desk && (await requiresIdProof(client, ev.id)))
+      await this.assertIdProofs(client, ev.id, dto.seats);
     const order = {
       ...totals,
       coupon_code: usedCoupon ? usedCoupon.code : null,
@@ -616,6 +626,7 @@ export class RegistrationsService {
 
       await this.saveEntryDetails(client, result, c.tickets);
       await this.saveAddons(client, result, c.addons);
+      await this.saveIdProofs(client, c.ev.id, result, c.dto.seats);
       await this.signWaivers(client, result, c);
 
       if (c.coupon) {
@@ -697,6 +708,54 @@ export class RegistrationsService {
     if (isMissingTable(error))
       throw new UnprocessableEntityException('Add-ons are not switched on yet');
     this.fail('add-ons', error);
+  }
+
+  /** Every seat names a file that was really uploaded for this event. */
+  private async assertIdProofs(
+    client: SupabaseService['client'],
+    eventId: string,
+    seats: { id_proof?: string }[],
+  ) {
+    for (let i = 0; i < seats.length; i++) {
+      const ref = seats[i].id_proof;
+      const found = ref
+        ? await client.storage
+            .from(DOCUMENT_BUCKET)
+            .createSignedUrl(`${eventId}/${ref}`, 60)
+        : null;
+      if (!found || found.error)
+        throw new BadRequestException(
+          `Participant ${i + 1}: upload an ID proof`,
+        );
+    }
+  }
+
+  private async saveIdProofs(
+    client: SupabaseService['client'],
+    eventId: string,
+    result: RegistrationResult,
+    seats: { id_proof?: string }[],
+  ) {
+    for (let i = 0; i < result.tickets.length; i++) {
+      const ref = seats[i]?.id_proof;
+      if (!ref) continue;
+      const t = await client
+        .from('tickets')
+        .select('participant_id')
+        .eq('id', result.tickets[i].id)
+        .maybeSingle<{ participant_id: string }>();
+      const saved = t.data
+        ? await client
+            .from('participants')
+            .update({ id_proof_path: `${eventId}/${ref}` })
+            .eq('id', t.data.participant_id)
+        : null;
+      // A missing column (SQL not applied) must not undo a booking.
+      if (t.error || saved?.error)
+        this.logger.warn(
+          `id proof not linked -> ${(t.error ?? saved?.error)?.code ?? 'error'}`,
+        );
+    }
   }
 
   private async saveAddons(

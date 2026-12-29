@@ -88,6 +88,7 @@ export class TrackingLinksService {
     const eventIds = [...new Set(links.map((l) => l.event_id))];
     const names = await this.eventNames(organizerId, eventIds);
     const { byEvent, ready } = await this.stats(eventIds);
+    const traffic = await this.linkTraffic(eventIds);
     return {
       links: links.map((l) => {
         const s = byEvent.get(l.event_id)?.get(l.code) ?? {
@@ -114,6 +115,12 @@ export class TrackingLinksService {
           is_active: l.is_active,
           created_at: l.created_at,
           stats: s,
+          traffic: traffic
+            ? (traffic.get(`${l.event_id}:${l.code}`) ?? {
+                views: 0,
+                checkouts: 0,
+              })
+            : null,
           commission_due_inr: commissionDue(
             terms,
             s.collected_inr,
@@ -127,6 +134,32 @@ export class TrackingLinksService {
         ? null
         : 'Registrations cannot be matched to links yet because the orders update has not been applied.',
     };
+  }
+
+  /** Views and checkout starts per link code; null when traffic counting is not available. */
+  private async linkTraffic(eventIds: string[]) {
+    const out = new Map<string, { views: number; checkouts: number }>();
+    if (!eventIds.length) return out;
+    const { data, error } = await this.supabase.client
+      .from('event_traffic_counts')
+      .select('event_id, ref_code, views, checkouts')
+      .in('event_id', eventIds)
+      .range(0, 4999);
+    if (error || !Array.isArray(data)) return null;
+    for (const r of data as {
+      event_id: string;
+      ref_code: string;
+      views: number;
+      checkouts: number;
+    }[]) {
+      if (!r.ref_code) continue;
+      const k = `${r.event_id}:${r.ref_code}`;
+      const t = out.get(k) ?? { views: 0, checkouts: 0 };
+      t.views += r.views;
+      t.checkouts += r.checkouts;
+      out.set(k, t);
+    }
+    return out;
   }
 
   async create(organizerId: string, userId: string, dto: CreateLinkDto) {

@@ -56,7 +56,7 @@ export class TasksController {
     @CurrentUser() user: AuthUser,
     @Body() dto: TemplateTasksDto,
   ) {
-    return this.tasks.addTemplate(organizerId, user.id, dto.eventId);
+    return this.tasks.addTemplate(organizerId, user.id, dto.eventId, dto.pack);
   }
 
   @Patch(':taskId')

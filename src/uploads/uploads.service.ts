@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -9,8 +10,16 @@ import {
 import { randomUUID } from 'crypto';
 import { failWith } from '../organiser/growth/growth.shared';
 import { parseGuestToken } from '../organiser/registrations-admin/guest-tickets.service';
+import { FIELD_LOCKED, lockedFields } from '../registrations/changes-window';
 import { SupabaseService } from '../supabase.service';
-import { MAX_IMAGE_BYTES, sniffImage, type ImageType } from './image';
+import { writeAudit } from '../organiser/verification/audit-log';
+import { requiresIdProof } from './id-proof';
+import {
+  MAX_IMAGE_BYTES,
+  sniffDocument,
+  sniffImage,
+  type ImageType,
+} from './image';
 
 export const PUBLIC_BUCKET = 'event-media';
 export const PRIVATE_BUCKET = 'participant-photos';
@@ -18,6 +27,8 @@ export const UPLOAD_KINDS = ['event-photo', 'logo'] as const;
 export type UploadKind = (typeof UPLOAD_KINDS)[number];
 
 const OFF = 'Image upload is not switched on yet';
+export const DOCUMENT_BUCKET = 'participant-documents';
+const DOCUMENT_LINK_SECONDS = 2 * 60;
 const LINK_SECONDS = 10 * 60;
 
 export interface UploadedImage {
@@ -56,6 +67,12 @@ export class UploadsService {
   async participantPhoto(rawToken: string, file: UploadedImage | undefined) {
     const ticket = await this.ticketByToken(rawToken);
     const type = this.check(file);
+    if (
+      (await lockedFields(this.supabase.client, ticket.event_id)).includes(
+        'photo',
+      )
+    )
+      throw new ConflictException(FIELD_LOCKED);
     const path = `${ticket.event_id}/${ticket.id}.${type.ext}`;
     // Prove the column is there before storing a file nothing would point to.
     const ready = await this.supabase.client
@@ -93,6 +110,72 @@ export class UploadsService {
     if (error) failWith(this.logger, 'load the entry', error);
     if (!data) throw new NotFoundException('Entry not found');
     return { url: await this.photoOf(data.participant_id) };
+  }
+
+  /**
+   * An ID document picked during checkout, before the booking exists. The answer is only a file name: it means
+   * nothing without the event, cannot be read back by the public, and the booking links it to the person.
+   */
+  async idProof(eventId: string, file: UploadedImage | undefined) {
+    const ev = await this.supabase.client
+      .from('events')
+      .select('id')
+      .eq('id', eventId)
+      .eq('publication_status', 'published')
+      .maybeSingle();
+    if (ev.error) failWith(this.logger, 'load the event', ev.error);
+    if (!ev.data) throw new NotFoundException('Event not found');
+    if (!(await requiresIdProof(this.supabase.client, eventId)))
+      throw new BadRequestException('This event does not ask for an ID proof');
+    if (!file?.buffer?.length)
+      throw new BadRequestException('Choose a file to upload');
+    if (file.buffer.length > MAX_IMAGE_BYTES)
+      throw new BadRequestException('The file must be 5 MB or smaller');
+    const type = sniffDocument(file.buffer);
+    if (!type)
+      throw new BadRequestException('Upload a JPG, PNG, WebP or PDF file');
+    const ref = `${randomUUID()}.${type.ext}`;
+    await this.put(DOCUMENT_BUCKET, `${eventId}/${ref}`, file, type, false);
+    return { ref };
+  }
+
+  async idProofForOrganiser(
+    organizerId: string,
+    eventId: string,
+    ticketId: string,
+    userId: string,
+  ) {
+    const { data, error } = await this.supabase.client
+      .from('tickets')
+      .select('participant_id, events!inner(organizer_id)')
+      .eq('id', ticketId)
+      .eq('event_id', eventId)
+      .eq('events.organizer_id', organizerId)
+      .maybeSingle<{ participant_id: string }>();
+    if (error) failWith(this.logger, 'load the entry', error);
+    if (!data) throw new NotFoundException('Entry not found');
+    const p = await this.supabase.client
+      .from('participants')
+      .select('id_proof_path')
+      .eq('id', data.participant_id)
+      .maybeSingle<{ id_proof_path: string | null }>();
+    const path = p.error ? null : p.data?.id_proof_path;
+    if (!path) return { url: null };
+    const link = await this.supabase.client.storage
+      .from(DOCUMENT_BUCKET)
+      .createSignedUrl(path, DOCUMENT_LINK_SECONDS);
+    if (link.error) return { url: null };
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId,
+      actorUserId: userId,
+      action: 'participant.id_proof_view',
+      entityType: 'ticket',
+      entityId: ticketId,
+      summary: 'Opened an ID proof',
+      changes: {},
+    });
+    return { url: link.data.signedUrl };
   }
 
   private async photoOf(participantId: string) {
@@ -145,7 +228,7 @@ export class UploadsService {
     bucket: string,
     path: string,
     file: UploadedImage,
-    type: ImageType,
+    type: { mime: string },
     upsert: boolean,
   ) {
     const { error } = await this.supabase.client.storage

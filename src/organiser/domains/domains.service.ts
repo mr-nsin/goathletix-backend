@@ -509,12 +509,24 @@ export class DomainsService {
       name: org.data.name,
       slug: org.data.slug,
       logoUrl: org.data.logo_url,
+      faviconUrl: await this.favicon(org.data.id),
       bio: look.bio,
       brandColor: look.brandColor,
       theme: look.theme,
       events: rows.filter(upcoming).reverse().slice(0, 100),
       past: rows.filter((e) => !upcoming(e)).slice(0, 48),
     };
+  }
+
+  /** The browser-tab icon. Without the column (SQL not applied) there is none. */
+  private async favicon(organizerId: string): Promise<string | null> {
+    const { data, error } = await this.supabase.client
+      .from('organizers')
+      .select('favicon_url')
+      .eq('id', organizerId)
+      .maybeSingle<{ favicon_url: string | null }>();
+    const url = error ? null : data?.favicon_url;
+    return url && /^https:\/\//i.test(url) ? url : null;
   }
 
   /**

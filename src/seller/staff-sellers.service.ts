@@ -11,7 +11,8 @@ import type {
   StaffSellerDecisionDto,
 } from './dto/seller-ops.dto';
 import { writeSellerAudit } from './seller.audit';
-import { fail, soft } from './seller.shared';
+import { SellerMailService } from './seller-mail.service';
+import { fail, isMissing, soft } from './seller.shared';
 
 type Row = Record<string, unknown>;
 
@@ -20,7 +21,10 @@ type Row = Record<string, unknown>;
 export class StaffSellersService {
   private readonly logger = new Logger(StaffSellersService.name);
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    private readonly mail?: SellerMailService,
+  ) {}
 
   async sellers(status?: string) {
     let q = this.supabase.client
@@ -40,8 +44,22 @@ export class StaffSellersService {
           'staff kyc',
           this.supabase.client
             .from('seller_private')
+            // Every column is read server side; only the listed ones are passed on.
+            .select('*')
+            .in(
+              'seller_id',
+              rows.map((r) => String(r.id)),
+            ),
+        )
+      : { rows: [] as Row[] };
+    const banks = rows.length
+      ? await soft<Row>(
+          this.logger,
+          'staff bank',
+          this.supabase.client
+            .from('seller_bank_accounts')
             .select(
-              'seller_id, kyc_status, legal_name, business_type, gstin, registered_address',
+              'seller_id, account_holder, bank_name, ifsc, account_last4, upi_id',
             )
             .in(
               'seller_id',
@@ -49,7 +67,21 @@ export class StaffSellersService {
             ),
         )
       : { rows: [] as Row[] };
-    const by = new Map(kyc.rows.map((k) => [String(k.seller_id), k]));
+    const bankBy = new Map(banks.rows.map((b) => [String(b.seller_id), b]));
+    const by = new Map(
+      kyc.rows.map((k) => [
+        String(k.seller_id),
+        {
+          kyc_status: k.kyc_status,
+          legal_name: k.legal_name,
+          business_type: k.business_type,
+          gstin: k.gstin,
+          registered_address: k.registered_address,
+          pan_last4: k.pan_last4 ?? null,
+          bank: bankBy.get(String(k.seller_id)) ?? null,
+        },
+      ]),
+    );
     return {
       data: rows.map((r) => ({
         ...r,
@@ -67,11 +99,14 @@ export class StaffSellersService {
       throw new BadRequestException('Nothing to change.');
     const store = await this.supabase.client
       .from('sellers')
-      .select('id')
+      .select('id, status')
       .eq('id', sellerId)
-      .maybeSingle();
+      .maybeSingle<{ id: string; status: string }>();
     if (store.error) return fail(this.logger, 'staff seller', store.error);
     if (!store.data) throw new NotFoundException('Not found');
+    // A store goes live only after its KYC is complete and verified, in this request or before it.
+    if (dto.status === 'active' || dto.kyc_status === 'verified')
+      await this.requireKyc(sellerId, dto.kyc_status);
     if (dto.kyc_status) {
       const { data, error } = await this.supabase.client
         .from('seller_private')
@@ -89,6 +124,9 @@ export class StaffSellersService {
     }
     const patch: Row = {};
     if (dto.status) patch.status = dto.status;
+    // Rejecting the KYC of a live store takes it offline.
+    else if (dto.kyc_status === 'rejected' && store.data.status === 'active')
+      patch.status = 'suspended';
     if (dto.kyc_status) patch.is_verified = dto.kyc_status === 'verified';
     const { error } = await this.supabase.client
       .from('sellers')
@@ -102,9 +140,57 @@ export class StaffSellersService {
       entityType: 'seller',
       entityId: sellerId,
       summary: 'GoAthletix updated the store status',
-      changes: { status: dto.status, kyc_status: dto.kyc_status },
+      changes: { status: patch.status, kyc_status: dto.kyc_status },
     });
+    // Not awaited: mail never delays or fails the decision.
+    if (dto.kyc_status)
+      void this.mail?.kycResult(
+        sellerId,
+        dto.kyc_status as 'verified' | 'rejected',
+        dto.note,
+      );
+    if (
+      patch.status !== store.data.status &&
+      (patch.status === 'active' || patch.status === 'suspended')
+    )
+      void this.mail?.storeStatus(sellerId, patch.status, dto.note);
     return { saved: true };
+  }
+
+  /** Refuses unless legal name, PAN and bank account are on file and the KYC is (being) verified. */
+  private async requireKyc(sellerId: string, deciding?: string) {
+    const missing = () =>
+      new ConflictException(
+        'Verify the KYC details before approving this store.',
+      );
+    const kyc = await this.supabase.client
+      .from('seller_private')
+      .select('kyc_status, legal_name, pan_last4')
+      .eq('seller_id', sellerId)
+      .maybeSingle<{
+        kyc_status: string;
+        legal_name: string | null;
+        pan_last4: string | null;
+      }>();
+    const bank = await this.supabase.client
+      .from('seller_bank_accounts')
+      .select('seller_id')
+      .eq('seller_id', sellerId)
+      .maybeSingle<{ seller_id: string }>();
+    const error = kyc.error ?? bank.error;
+    if (error) {
+      // Fail closed: without the KYC tables no store can be approved.
+      if (isMissing(error))
+        throw new ConflictException(
+          'Apply the seller KYC database script (20270103000001) before approving stores.',
+        );
+      return fail(this.logger, 'staff kyc check', error);
+    }
+    if ((deciding ?? kyc.data?.kyc_status) !== 'verified') throw missing();
+    if (!kyc.data?.legal_name || !kyc.data.pan_last4 || !bank.data)
+      throw new ConflictException(
+        'This store has not sent its PAN and bank details yet.',
+      );
   }
 
   async productQueue() {
@@ -151,6 +237,12 @@ export class StaffSellersService {
       entityId: productId,
       summary: `GoAthletix marked "${data.title.slice(0, 80)}" ${dto.decision.replace('_', ' ')}`,
     });
+    void this.mail?.productReview(
+      data.seller_id,
+      { id: productId, title: data.title },
+      dto.decision as 'approved' | 'rejected' | 'changes_requested',
+      dto.note,
+    );
     return { saved: true };
   }
 

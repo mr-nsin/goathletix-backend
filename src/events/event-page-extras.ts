@@ -282,6 +282,8 @@ export function shapeVenueExtras(raw: unknown) {
   return Object.values(out).some((v) => v !== null) ? out : null;
 }
 
+const DOMAIN = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+
 export function shapeInclusionExtras(raw: unknown) {
   const o = jsonbObject(raw);
   if (!o) return null;
@@ -292,6 +294,9 @@ export function shapeInclusionExtras(raw: unknown) {
     custom: textList(o.custom),
     amenities_other: cleanText(o.amenities_other),
     women_safety_other: cleanText(o.women_safety_other),
+    size_chart_url: safeHttpUrl(o.size_chart_url),
+    reel_codes: reelCodes(o.reels),
+    embed_domains: textList(o.embed_domains).filter((d) => DOMAIN.test(d)),
   };
   const hasAny =
     out.included.length ||
@@ -299,8 +304,23 @@ export function shapeInclusionExtras(raw: unknown) {
     out.excludes.length ||
     out.custom.length ||
     out.amenities_other ||
-    out.women_safety_other;
+    out.women_safety_other ||
+    out.size_chart_url ||
+    out.reel_codes.length ||
+    out.embed_domains.length;
   return hasAny ? out : null;
+}
+
+/** Only the reel's short code leaves the server, so the page builds the Instagram address itself. */
+function reelCodes(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const codes = raw.map(
+    (u) =>
+      /^https:\/\/(?:www\.)?instagram\.com\/(?:reel|reels|p)\/([A-Za-z0-9_-]{5,40})(?:[/?]|$)/.exec(
+        String(u),
+      )?.[1],
+  );
+  return [...new Set(codes.filter((c): c is string => !!c))].slice(0, 6);
 }
 
 /** Relational rows first; jsonb items are appended unless `key` already saw them. */

@@ -23,3 +23,30 @@ export async function changesClosed(
     .maybeSingle<{ changes_allowed_until?: string | null }>();
   return !error && changesEnded(data?.changes_allowed_until);
 }
+
+/** Things a participant can otherwise change that the organiser may lock one by one. */
+export const LOCKABLE_FIELDS = [
+  'name',
+  'ticket_type',
+  'division',
+  'team',
+  'details',
+  'photo',
+  'team_members',
+] as const;
+export type LockableField = (typeof LOCKABLE_FIELDS)[number];
+
+export const FIELD_LOCKED = 'The organiser has locked this detail';
+
+/** The fields locked for an event. Without the column (SQL not applied) or on a read problem, none are. */
+export async function lockedFields(
+  client: SupabaseService['client'],
+  eventId: string,
+): Promise<string[]> {
+  const { data, error } = await client
+    .from('event_settings')
+    .select('locked_fields')
+    .eq('event_id', eventId)
+    .maybeSingle<{ locked_fields?: string[] | null }>();
+  return !error && Array.isArray(data?.locked_fields) ? data.locked_fields : [];
+}

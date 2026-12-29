@@ -35,6 +35,7 @@ function mock(
       'eq',
       'order',
       'range',
+      'not',
       'maybeSingle',
     ])
       b[m] = (...args: unknown[]) => {

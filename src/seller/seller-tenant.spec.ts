@@ -318,7 +318,19 @@ describe('seller tenant isolation: orders, coupons, questions and team', () => {
     ],
     [
       'SellerStoreController.submitKyc',
-      (e) => e.seller.submitKyc(SELLER, USER, dto({ legal_name: 'Acme' })),
+      (e) =>
+        e.seller.submitKyc(
+          SELLER,
+          USER,
+          dto({
+            legal_name: 'Acme',
+            pan: 'ABCDE1234F',
+            account_holder: 'Acme',
+            bank_name: 'A Bank',
+            ifsc: 'ABCD0123456',
+            account_number: '123456789012',
+          }),
+        ),
     ],
     [
       'SellerStoreController.invite',

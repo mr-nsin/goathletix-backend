@@ -4,13 +4,18 @@ import { PublicThrottleModule } from '../common/throttle/public-throttle.module'
 import { OrganiserManagerGuard } from '../organiser/organiser.guard';
 import {
   GuestPhotoController,
+  IdProofUploadController,
   OrganiserUploadsController,
 } from './uploads.controller';
 import { UploadsService } from './uploads.service';
 
 @Module({
   imports: [AuthModule, PublicThrottleModule],
-  controllers: [OrganiserUploadsController, GuestPhotoController],
+  controllers: [
+    OrganiserUploadsController,
+    GuestPhotoController,
+    IdProofUploadController,
+  ],
   providers: [UploadsService, OrganiserManagerGuard],
 })
 export class UploadsModule {}

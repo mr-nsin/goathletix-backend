@@ -8,7 +8,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { randomBytes } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import {
   newQrToken,
   qrPayload,
@@ -253,6 +253,10 @@ export class ParticipantsAdminService {
     }
 
     const failed = new Set(errors.map((e) => e.row));
+    const batchId =
+      ready.length > failed.size
+        ? await this.openBatch(organizerId, eventId, userId, dto)
+        : null;
     const created: Array<{ row: number; ticketNumber: string }> = [];
     for (const r of ready) {
       if (failed.has(r.row)) continue;
@@ -263,6 +267,7 @@ export class ParticipantsAdminService {
           r.category,
           r.division,
         );
+        if (batchId) await this.tagTicket(eventId, out.ticketId, batchId);
         created.push({ row: r.row, ticketNumber: out.ticketNumber });
       } catch (e) {
         const message =
@@ -275,6 +280,7 @@ export class ParticipantsAdminService {
       }
     }
     errors.sort((a, b) => a.row - b.row);
+    if (batchId) await this.closeBatch(batchId, created.length, errors.length);
 
     await writeAudit(this.supabase, {
       organizerId,
@@ -296,6 +302,7 @@ export class ParticipantsAdminService {
       created: created.length,
       createdRows: created,
       errors,
+      batchId,
     };
   }
 
@@ -449,7 +456,75 @@ export class ParticipantsAdminService {
       }
       if (rows.length < PAGE) break;
     }
+    await this.forgetUndone(eventId, emails, phones);
     return { emails, phones };
+  }
+
+  /** People whose upload was undone can be uploaded again. Without the column (SQL not applied) nothing changes. */
+  private async forgetUndone(
+    eventId: string,
+    emails: Set<string>,
+    phones: Set<string>,
+  ) {
+    const { data, error } = await this.supabase.client
+      .from('tickets')
+      .select('participants(email, phone)')
+      .eq('event_id', eventId)
+      .eq('status', 'cancelled')
+      .not('import_batch_id', 'is', null)
+      .range(0, PAGE * 5 - 1);
+    if (error) return;
+    for (const r of (data ?? []) as unknown as {
+      participants: { email: string | null; phone: string | null } | null;
+    }[]) {
+      if (r.participants?.email)
+        emails.delete(r.participants.email.toLowerCase());
+      if (r.participants?.phone)
+        phones.delete(phoneDigits(r.participants.phone));
+    }
+  }
+
+  /** null when upload history is not available yet: the import still runs, it just cannot be undone. */
+  private async openBatch(
+    organizerId: string,
+    eventId: string,
+    userId: string,
+    dto: ImportParticipantsDto,
+  ): Promise<string | null> {
+    const id = randomUUID();
+    const { error } = await this.supabase.client
+      .from('participant_import_batches')
+      .insert({
+        id,
+        organizer_id: organizerId,
+        event_id: eventId,
+        created_by: userId,
+        source: dto.source ?? 'other',
+        file_name: dto.fileName ?? null,
+        row_count: dto.rows.length,
+      });
+    if (error) {
+      this.logger.warn(`upload history -> ${error.code ?? 'error'}`);
+      return null;
+    }
+    return id;
+  }
+
+  private async tagTicket(eventId: string, ticketId: string, batchId: string) {
+    const { error } = await this.supabase.client
+      .from('tickets')
+      .update({ import_batch_id: batchId })
+      .eq('id', ticketId)
+      .eq('event_id', eventId);
+    if (error) this.logger.warn(`upload tag -> ${error.code ?? 'error'}`);
+  }
+
+  private async closeBatch(id: string, created: number, errors: number) {
+    const { error } = await this.supabase.client
+      .from('participant_import_batches')
+      .update({ created_count: created, error_count: errors })
+      .eq('id', id);
+    if (error) this.logger.warn(`upload history -> ${error.code ?? 'error'}`);
   }
 
   /** Returns a problem when the email or phone is already on the event (or earlier in the file), and records the entry otherwise. */

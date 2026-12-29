@@ -80,6 +80,7 @@ export function fakeDb(
         filters.push((r) => (value(r, c) ?? null) === v),
         q
       ),
+      order: () => q,
       limit: (n: number) => ((max = n), q),
       maybeSingle: () => {
         const res = run();

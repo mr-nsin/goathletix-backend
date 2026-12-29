@@ -25,6 +25,7 @@ import {
   type OrderRow,
   type SaleTicketRow,
   type SummaryEvent,
+  CONFIRMED_TICKET_STATUSES,
 } from './reports.logic';
 import {
   buildSections,
@@ -48,6 +49,17 @@ const PAGE = 1000;
 const MAX_PAGES = 200;
 const MAX_SUMMARY_EVENTS = 500;
 const ID_CHUNK = 100;
+
+/** Same day rule as the other sections: an IST day inside the chosen dates, or any day when none are chosen. */
+function inPeriod(at: string, period: { from?: string; to?: string }) {
+  if (!period.from && !period.to) return true;
+  const day = istDay(at);
+  return (
+    !!day &&
+    (!period.from || day >= period.from) &&
+    (!period.to || day <= period.to)
+  );
+}
 const ORDER_COLUMNS =
   'id, event_context_id, status, subtotal_inr, discount_inr, tax_inr, fee_inr, total_inr, paid_at, placed_at, created_at';
 const MISSING_TABLE = new Set(['42P01', 'PGRST205']);
@@ -335,6 +347,11 @@ export class ReportsService {
       ...period,
       today: istDay(new Date().toISOString()) as string,
     });
+    const ids = events.map((e) => e.id);
+    sections.push(
+      await this.addonsSection(ids, period),
+      await this.offlineSection(organizerId, eventId, period),
+    );
     if (eventId) sections.push(await this.refundsSection(organizerId, eventId));
     return { sections };
   }
@@ -365,6 +382,148 @@ export class ReportsService {
       },
     });
     return sectionCsv(section);
+  }
+
+  /** Add-ons bought by entries that are still on: how many of each, and the money. */
+  private async addonsSection(
+    eventIds: string[],
+    period: { from?: string; to?: string },
+  ): Promise<Section> {
+    const base: Section = {
+      key: 'addons',
+      group: 'sales',
+      title: 'Add-ons',
+      note: 'Add-ons on confirmed and checked-in entries.',
+      columns: [
+        { key: 'name', label: 'Add-on', type: 'text' },
+        { key: 'sold', label: 'Sold', type: 'int' },
+        { key: 'amount', label: 'Amount', type: 'inr' },
+      ],
+      chart: { label: 'name', value: 'sold' },
+      rows: [],
+    };
+    type Line = {
+      name_snapshot: string;
+      amount_inr: number;
+      created_at: string;
+      tickets: { event_id: string; status: string } | null;
+    };
+    const lines: Line[] = [];
+    try {
+      for (let i = 0; i < eventIds.length; i += ID_CHUNK) {
+        const ids = eventIds.slice(i, i + ID_CHUNK);
+        lines.push(
+          ...(await this.pageAll<Line>((from, to) =>
+            this.supabase.client
+              .from('ticket_addons')
+              .select(
+                'name_snapshot, amount_inr, created_at, tickets!inner(event_id, status)',
+              )
+              .in('tickets.event_id', ids)
+              .order('id', { ascending: true })
+              .range(from, to),
+          )),
+        );
+      }
+    } catch (e) {
+      if (!(e instanceof MissingTable)) throw e;
+      return { ...base, unavailable: 'Add-ons are not set up yet.' };
+    }
+    const totals = new Map<string, { sold: number; amount: number }>();
+    for (const l of lines) {
+      if (!CONFIRMED_TICKET_STATUSES.includes(l.tickets?.status ?? ''))
+        continue;
+      if (!inPeriod(l.created_at, period)) continue;
+      const t = totals.get(l.name_snapshot) ?? { sold: 0, amount: 0 };
+      t.sold += 1;
+      t.amount += l.amount_inr;
+      totals.set(l.name_snapshot, t);
+    }
+    base.rows = [...totals]
+      .sort((a, b) => b[1].sold - a[1].sold)
+      .map(([name, t]) => [name, t.sold, t.amount]);
+    return base;
+  }
+
+  /** Entries marked as paid by hand, by the person who confirmed the money, for matching against cash and bank. */
+  private async offlineSection(
+    organizerId: string,
+    eventId: string | null,
+    period: { from?: string; to?: string },
+  ): Promise<Section> {
+    const base: Section = {
+      key: 'offline',
+      group: 'sales',
+      title: 'Paid to you directly, by who confirmed',
+      note: 'Entries marked as paid on the participant record. Match this against your cash and bank.',
+      columns: [
+        { key: 'who', label: 'Confirmed by', type: 'text' },
+        { key: 'entries', label: 'Entries', type: 'int' },
+        { key: 'amount', label: 'Amount', type: 'inr' },
+        { key: 'last', label: 'Last on', type: 'text' },
+      ],
+      chart: { label: 'who', value: 'amount' },
+      rows: [],
+    };
+    type Mark = {
+      actor_user_id: string;
+      created_at: string;
+      changes: { amountInr?: number } | null;
+    };
+    let marks: Mark[];
+    try {
+      marks = await this.pageAll<Mark>((from, to) => {
+        const q = this.supabase.client
+          .from('organizer_audit_log')
+          .select('actor_user_id, created_at, changes')
+          .eq('organizer_id', organizerId)
+          .eq('action', 'registration.mark_paid');
+        return (eventId ? q.eq('event_id', eventId) : q)
+          .order('created_at', { ascending: true })
+          .range(from, to);
+      });
+    } catch (e) {
+      if (!(e instanceof MissingTable)) throw e;
+      return { ...base, unavailable: 'The activity log is not set up yet.' };
+    }
+    const totals = new Map<
+      string,
+      { entries: number; amount: number; last: string }
+    >();
+    for (const m of marks) {
+      if (!inPeriod(m.created_at, period)) continue;
+      const t = totals.get(m.actor_user_id) ?? {
+        entries: 0,
+        amount: 0,
+        last: '',
+      };
+      t.entries += 1;
+      t.amount += m.changes?.amountInr ?? 0;
+      t.last = istDay(m.created_at) ?? t.last;
+      totals.set(m.actor_user_id, t);
+    }
+    if (totals.size === 0) return base;
+    const people = await this.supabase.client
+      .from('profiles')
+      .select('id, full_name')
+      .in('id', [...totals.keys()]);
+    const names = new Map(
+      ((people.data ?? []) as { id: string; full_name: string | null }[]).map(
+        (p) => [p.id, p.full_name?.trim()],
+      ),
+    );
+    base.rows = [...totals]
+      .sort((a, b) => b[1].amount - a[1].amount)
+      .map(([id, t]) => {
+        const name = names.get(id);
+        return [
+          name && !name.includes('@') ? name : 'Team member',
+          t.entries,
+          t.amount,
+          t.last,
+        ];
+      });
+    return base;
   }
 
   private async refundsSection(

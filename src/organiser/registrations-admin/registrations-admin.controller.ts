@@ -70,6 +70,18 @@ export class RegistrationsAdminController {
     return this.registrations.markPaid(organizerId, eventId, ticketId, user.id);
   }
 
+  /** Emails the ticket link again to the participant, or the buyer when the participant has no address. */
+  @RequirePermission('participants.write')
+  @Post('events/:eventId/registrations/:ticketId/resend-ticket')
+  @HttpCode(200)
+  resendTicket(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+  ) {
+    return this.registrations.resendTicket(organizerId, eventId, ticketId);
+  }
+
   /** Owner or admin: move an entry to another ticket type of the event. No money moves; the price difference is audited. */
   @RequirePermission('participants.write')
   @Post('events/:eventId/registrations/:ticketId/move-ticket-type')

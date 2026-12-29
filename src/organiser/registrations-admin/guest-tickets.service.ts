@@ -7,7 +7,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { timingSafeEqual } from 'crypto';
-import { changesClosed } from '../../registrations/changes-window';
+import {
+  changesClosed,
+  FIELD_LOCKED,
+  lockedFields,
+} from '../../registrations/changes-window';
 import { SupabaseService } from '../../supabase.service';
 import type { GuestRequestDto } from './dto/registrations-admin.dto';
 
@@ -98,6 +102,9 @@ export class GuestTicketsService {
       allow_name_correction:
         settings?.participants_can_edit !== false &&
         !(await changesClosed(this.supabase.client, ticket.event_id)) &&
+        !(await lockedFields(this.supabase.client, ticket.event_id)).includes(
+          'name',
+        ) &&
         OPEN_TICKET.includes(ticket.status),
       allow_cancellation:
         settings?.allow_cancellation === true &&
@@ -119,7 +126,25 @@ export class GuestTicketsService {
           }
         : null,
       policy,
+      updates: await this.eventUpdates(ticket.event_id),
     };
+  }
+
+  /** What the organiser posted for booked people. A missing table or a failed read shows none. */
+  private async eventUpdates(eventId: string) {
+    const { data, error } = await this.supabase.client
+      .from('event_updates')
+      .select('id, title, body, created_at')
+      .eq('event_id', eventId)
+      .order('created_at', { ascending: false })
+      .limit(30);
+    if (error) return [];
+    return (data ?? []) as {
+      id: string;
+      title: string;
+      body: string;
+      created_at: string;
+    }[];
   }
 
   async createRequest(rawToken: string, dto: GuestRequestDto) {
@@ -140,6 +165,12 @@ export class GuestTicketsService {
         throw new ConflictException(
           'The organiser has closed changes to entries for this event',
         );
+      if (
+        (await lockedFields(this.supabase.client, ticket.event_id)).includes(
+          'name',
+        )
+      )
+        throw new ConflictException(FIELD_LOCKED);
       const next = (dto.payload ?? '').trim();
       if (!next) throw new BadRequestException('Give the corrected name');
       if (!ticket.participant_id)

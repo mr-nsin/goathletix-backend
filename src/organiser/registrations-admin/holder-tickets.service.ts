@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { lockedFields } from '../../registrations/changes-window';
 import { qrPayload } from '../../registrations/registrations.logic';
 import { SupabaseService } from '../../supabase.service';
 
@@ -65,6 +66,8 @@ export interface HolderPolicy {
   refund_on_cancel: boolean;
   /** The event itself is cancelled, postponed or paused. */
   event_disrupted: boolean;
+  /** Details the organiser does not let participants change. */
+  locked_fields: string[];
 }
 
 /** An event with a date: the first of start_date, event_date (the live database has event_date). */
@@ -259,6 +262,7 @@ export class HolderTicketsService {
       allow_cancellation: s.allow_cancellation === true,
       refund_on_cancel: s.refund_on_cancel === true,
       event_disrupted: LIVE_EVENT_STATUSES_BLOCKING.includes(status),
+      locked_fields: await lockedFields(this.supabase.client, ticket.event_id),
     };
   }
 

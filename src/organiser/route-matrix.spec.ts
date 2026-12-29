@@ -83,6 +83,22 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
     kind: 'public',
     why: 'answers valid or not for a published event',
   },
+  'ParticipantSelfServiceController.code': {
+    kind: 'public',
+    why: 'mails a one-time code; same answer for any address; rate limited',
+  },
+  'ParticipantSelfServiceController.verify': {
+    kind: 'public',
+    why: 'one-time code, five tries; rate limited',
+  },
+  'ParticipantSelfServiceController.entries': {
+    kind: 'public',
+    why: 'session token from the code proves the address; rate limited',
+  },
+  'ParticipantSelfServiceController.signOut': {
+    kind: 'public',
+    why: 'ends only the session whose token is presented',
+  },
   'GuestTicketsController.detail': {
     kind: 'public',
     why: 'qr_payload token proves possession; rate limited',
@@ -303,6 +319,16 @@ Object.assign(OTHER, {
     why: 'needs the webhook signature over the raw body; unlimited so retries land',
   },
 });
+
+OTHER['PublicClickController.traffic'] = {
+  kind: 'public',
+  why: 'adds to a daily total with no visitor id; rate limited',
+};
+
+OTHER['IdProofUploadController.upload'] = {
+  kind: 'public',
+  why: 'stores a checkout document and returns only its name; rate limited',
+};
 
 // Ticket link routes: participant photo and team members.
 Object.assign(

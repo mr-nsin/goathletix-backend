@@ -52,6 +52,34 @@ export const REVIEW_FIELDS = [
   'mrp_inr',
   'weight_grams',
   'gst_rate',
+  'sport_types',
+  'age_categories',
+] as const;
+
+/** The database enums sport_category and age_category. */
+export const SPORT_TYPES = [
+  'running',
+  'cycling',
+  'triathlon',
+  'trekking',
+  'fitness',
+  'racquet',
+  'water',
+  'adventure',
+  'athletics',
+  'skating',
+  'gymnastics',
+  'martial_arts',
+  'team_sports',
+  'mind_sports',
+] as const;
+export const AGE_GROUPS = [
+  'kids',
+  'sub_junior',
+  'junior',
+  'youth',
+  'open',
+  'masters',
 ] as const;
 
 export function slugify(text: string): string {

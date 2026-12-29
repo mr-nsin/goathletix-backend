@@ -6,7 +6,11 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { changesClosed } from '../../registrations/changes-window';
+import {
+  changesClosed,
+  FIELD_LOCKED,
+  lockedFields,
+} from '../../registrations/changes-window';
 import { SupabaseService } from '../../supabase.service';
 import { parseGuestToken } from '../registrations-admin/guest-tickets.service';
 import { assertEvent, failWith, isMissing } from '../growth/growth.shared';
@@ -128,6 +132,12 @@ export class TeamMembersService {
   }
 
   private async assertOpen(eventId: string) {
+    if (
+      (await lockedFields(this.supabase.client, eventId)).includes(
+        'team_members',
+      )
+    )
+      throw new ConflictException(FIELD_LOCKED);
     if (await changesClosed(this.supabase.client, eventId))
       throw new ConflictException(
         'The last day for changes to entries has passed',
