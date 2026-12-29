@@ -52,7 +52,10 @@ import { SellerProductsService } from './seller-products.service';
 import { SellerManagerGuard } from './seller.guard';
 import { RequireSellerPermission } from './seller.permissions';
 import { SellerService } from './seller.service';
-import { SellerUploadsService } from './seller-uploads.service';
+import {
+  MAX_VIDEO_BYTES,
+  SellerUploadsService,
+} from './seller-uploads.service';
 import { StockDto } from './dto/stock.dto';
 import { SaveStorefrontDto } from './dto/storefront.dto';
 
@@ -85,6 +88,21 @@ export class SellerStoreController {
     @UploadedFile() file: UploadedImage,
   ) {
     return this.uploads.image(sellerId, kind, file);
+  }
+
+  /** A short MP4 or WebM for the storefront. */
+  @RequireSellerPermission('profile.write')
+  @Post('videos')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_VIDEO_BYTES, files: 1, fields: 0 },
+    }),
+  )
+  uploadVideo(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @UploadedFile() file: UploadedImage | undefined,
+  ) {
+    return this.uploads.video(sellerId, file);
   }
 
   @RequireSellerPermission('profile.read')

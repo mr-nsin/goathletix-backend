@@ -16,6 +16,7 @@ export interface StoreSection {
 
 const MAX_SECTIONS = 12;
 const MAX_VIDEOS = 6;
+const MAX_TILES = 6;
 // The text fields of each block, with their longest length. `headline` and `text` show as typed.
 const TEXT: Record<string, Record<string, number>> = {
   hero: { headline: 80, text: 240 },
@@ -69,6 +70,16 @@ export function cleanStorefront(input: unknown): { sections: StoreSection[] } {
       if (value !== undefined) out[field] = value;
     }
     if (raw.type === 'row') out.pick = raw.pick === 'deals' ? 'deals' : 'best';
+    if (raw.type === 'tiles' && Array.isArray(raw.tiles)) {
+      if (raw.tiles.length > MAX_TILES)
+        throw new BadRequestException(`Pick up to ${MAX_TILES} categories.`);
+      out.tiles = raw.tiles.filter(isRecord).flatMap((t) => {
+        const category = text(t.category, 40);
+        const label = text(t.label, 40);
+        const image = link(t.image);
+        return category ? [{ category, label, image }] : [];
+      });
+    }
     if (raw.type === 'videos') {
       const items = Array.isArray(raw.items) ? raw.items : [];
       if (items.length > MAX_VIDEOS)

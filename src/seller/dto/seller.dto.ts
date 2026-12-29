@@ -103,6 +103,11 @@ class ProductFields {
   sport_types?: string[];
   @Optional()
   @IsArray()
+  @ArrayMaxSize(10)
+  @Matches(/^[a-z0-9][a-z0-9_-]{0,59}$/, { each: true })
+  discipline_slugs?: string[];
+  @Optional()
+  @IsArray()
   @ArrayMaxSize(6)
   @IsIn(AGE_GROUPS, { each: true })
   age_categories?: string[];

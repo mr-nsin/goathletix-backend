@@ -35,3 +35,13 @@ describe('cleanStorefront', () => {
     expect(() => cleanStorefront(input)).toThrow(BadRequestException);
   });
 });
+
+describe('category tiles', () => {
+  it('keeps the picked categories and drops empty ones', () => {
+    expect(
+      cleanStorefront([
+        { type: 'tiles', tiles: [{ category: 'shoes', label: 'Run' }, {}] },
+      ]).sections[0].tiles,
+    ).toEqual([{ category: 'shoes', label: 'Run' }]);
+  });
+});

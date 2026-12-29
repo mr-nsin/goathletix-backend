@@ -13,6 +13,10 @@ export const SELLER_OWNERSHIP: Record<string, SellerOwnership> = {
     sellerOnly:
       'stores a file under a path that starts with :sellerId; no record ids are read or written',
   },
+  'SellerStoreController.uploadVideo': {
+    sellerOnly:
+      'stores a file under a path that starts with :sellerId; no record ids are read or written',
+  },
   'SellerStoreController.profile': t('SellerStoreController.profile'),
   'SellerStoreController.updateProfile': t(
     'SellerStoreController.updateProfile',

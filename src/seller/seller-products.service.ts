@@ -45,7 +45,7 @@ const VARIANT_COLUMNS =
 
 /** The product fields the editor shows. Moderation internals (reviewed_by) are left out. */
 const DETAIL_COLUMNS =
-  'id, seller_id, slug, title, description, brand, category, price_inr, mrp_inr, image_urls, external_url, purchase_mode, stock_status, is_active, sport_types, age_categories, hsn_code, gst_rate, weight_grams, review_status, review_notes, submitted_at, reviewed_at, rating_avg, rating_count, created_at, updated_at';
+  'id, seller_id, slug, title, description, brand, category, price_inr, mrp_inr, image_urls, external_url, purchase_mode, stock_status, is_active, sport_types, discipline_slugs, age_categories, hsn_code, gst_rate, weight_grams, review_status, review_notes, submitted_at, reviewed_at, rating_avg, rating_count, created_at, updated_at';
 
 @Injectable()
 export class SellerProductsService {
@@ -210,6 +210,7 @@ export class SellerProductsService {
       'gst_rate',
       'hsn_code',
       'sport_types',
+      'discipline_slugs',
       'age_categories',
     ];
     const out: Row = {};

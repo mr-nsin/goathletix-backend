@@ -53,6 +53,7 @@ export const REVIEW_FIELDS = [
   'weight_grams',
   'gst_rate',
   'sport_types',
+  'discipline_slugs',
   'age_categories',
 ] as const;
 
