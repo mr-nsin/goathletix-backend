@@ -6,6 +6,7 @@ context. Detail belongs in the linked notes, not here.
 
 ## Current state (2026-12-29) — read this first
 
+- **2026-12-29, pushed (backend d3d7c8e, frontend d5bb485):** shop, seller and product pages redesigned with a tagged sample catalogue (`lib/store/catalogue.ts`, shown only while no real product exists); sidebar icons; iPhone/MacBook preview frames (wallet pass frame on locked Designs changed with owner approval). The 2026-12-29 notes below that say uncommitted are committed. Signed-in screens and tablet width not viewed.
 - **2026-12-29 second round, uncommitted:** organiser participant hub, import undo, field locks, ID proof, size chart, favicon, reels, add-on bundles, sale end time, traffic reports, embed domains; seller shop links, emails, agreement mechanism. Not built: add-on links after registration, category upgrade, group link, winner verification, API docs (no endpoint accepts API keys). **SQL `20270103000001`, `20270104000001`-`000007`, `20270105000001` applied and verified 2026-12-29.** Backend 1404, frontend 496 tests pass; no `next build`, nothing rendered.
 
 - **2026-12-29, uncommitted:** organiser items built (refund everyone, double-payment guard, ticket resend, report sections, event updates; SQL `20270102000001` applied, verified). Seller KYC onboarding, PAN in Vault, bank details, `/shop`, tags and CSV import built; **SQL `20270103000001_seller_kyc.sql` NOT applied**, and production boot stops at the schema check until it is. Backend 1381 and frontend 494 tests pass. Nothing rendered or tried signed in.
