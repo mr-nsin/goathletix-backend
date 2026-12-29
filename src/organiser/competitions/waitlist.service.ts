@@ -43,6 +43,15 @@ export class WaitlistService {
     const category = await this.ticketCategory(dto.ticketTypeId);
     if (!category || category.event_id !== eventId)
       throw new NotFoundException('Ticket type not found');
+    const event = await this.supabase.client
+      .from('events')
+      .select('waitlist_enabled')
+      .eq('id', eventId)
+      .maybeSingle<{ waitlist_enabled: boolean | null }>();
+    if (event.error && !isMissing(event.error))
+      failWith(this.logger, 'check the waitlist', event.error);
+    if (event.data?.waitlist_enabled === false)
+      throw new BadRequestException('This event has no waitlist');
     const email = dto.email.trim().toLowerCase();
     const existing = await this.supabase.client
       .from('events_waitlist')

@@ -216,3 +216,28 @@ export class MyTeamMembersController {
     return this.teams.remove(user.id, ticketId, memberId);
   }
 }
+
+/** Team members through the private ticket link, for people without an account. */
+@Controller('guest/tickets/:token/team-members')
+@UseGuards(PublicThrottleGuard)
+export class GuestTeamMembersController {
+  constructor(private readonly teams: TeamMembersService) {}
+
+  @Get()
+  list(@Param('token') token: string) {
+    return this.teams.listByToken(token);
+  }
+
+  @Post()
+  add(@Param('token') token: string, @Body() dto: AddTeamMemberDto) {
+    return this.teams.addByToken(token, dto);
+  }
+
+  @Delete(':memberId')
+  remove(
+    @Param('token') token: string,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+  ) {
+    return this.teams.removeByToken(token, memberId);
+  }
+}

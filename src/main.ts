@@ -64,7 +64,10 @@ if (proxyUrl) {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    // The Razorpay webhook signature is over the exact bytes received.
+    rawBody: true,
+  });
   app.disable('x-powered-by');
   app.use(requestIdMiddleware);
   app.use(securityHeadersMiddleware);

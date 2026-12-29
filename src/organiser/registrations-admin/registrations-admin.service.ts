@@ -5,13 +5,17 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
 import { WaitlistService } from '../competitions/waitlist.service';
 import { writeAudit } from '../verification/audit-log';
 import { categoryFull } from './holder-tickets.service';
+import { changesClosed } from '../../registrations/changes-window';
 import { confirmOrder } from '../../registrations/registration-lifecycle';
+import { NotifyService } from '../../common/mail/notify.service';
+import { paidForTicket } from '../../payments/refund-math';
 import { isMissingColumn } from '../event-page/event-page.logic';
 import type {
   CancellationsQueryDto,
@@ -72,6 +76,7 @@ export class RegistrationsAdminService {
   constructor(
     private readonly supabase: SupabaseService,
     private readonly waitlist: WaitlistService,
+    @Optional() private readonly notify?: NotifyService,
   ) {}
 
   async cancel(
@@ -82,11 +87,7 @@ export class RegistrationsAdminService {
   ) {
     const ticket = await this.ownedTicket(organizerId, ticketId);
     const refundInr = dto.refundInr ?? 0;
-    if (refundInr > Math.max(ticket.price_inr - ticket.discount_inr, 0)) {
-      throw new BadRequestException(
-        'Refund cannot be more than the amount paid',
-      );
-    }
+    await this.assertRefundWithinPaid(ticket, refundInr);
     const rpc = await this.supabase.client.rpc('cancel_registration', {
       p_ticket: ticket.id,
       p_by: 'organizer',
@@ -180,7 +181,26 @@ export class RegistrationsAdminService {
         amountInr: Math.max(ticket.price_inr - ticket.discount_inr, 0),
       },
     });
+    void this.notify?.bookingConfirmed(order.data.order_id);
     return { ticketId: ticket.id, status: 'confirmed' };
+  }
+
+  /** A refund is at most what the entry cost: ticket after discount, or with its add-ons and GST when recorded. */
+  private async assertRefundWithinPaid(ticket: OwnedTicket, refundInr: number) {
+    if (refundInr <= Math.max(ticket.price_inr - ticket.discount_inr, 0))
+      return;
+    const order = await this.supabase.client
+      .from('tickets')
+      .select('order_id')
+      .eq('id', ticket.id)
+      .maybeSingle<{ order_id: string }>();
+    const paid = order.data?.order_id
+      ? await paidForTicket(this.supabase, order.data.order_id, ticket.id)
+      : 0;
+    if (refundInr > paid)
+      throw new BadRequestException(
+        'Refund cannot be more than the amount paid',
+      );
   }
 
   async restore(organizerId: string, ticketId: string, actorId: string) {
@@ -521,6 +541,11 @@ export class RegistrationsAdminService {
     }
 
     const refundInr = dto.refundInr ?? 0;
+    if (refundInr > 0)
+      await this.assertRefundWithinPaid(
+        await this.ownedTicket(organizerId, found.data.ticket_id),
+        refundInr,
+      );
     const rpc = await this.supabase.client.rpc('cancel_registration', {
       p_ticket: found.data.ticket_id,
       p_by: 'organizer',
@@ -734,6 +759,10 @@ export class RegistrationsAdminService {
 
   /** The organiser can switch participant edits off, or lock them from a date (event_settings). Missing row: allowed. */
   private async assertChangesAllowed(eventId: string) {
+    if (await changesClosed(this.supabase.client, eventId))
+      throw new ConflictException(
+        'The last day for changes to entries has passed',
+      );
     const { data, error } = await this.supabase.client
       .from('event_settings')
       .select('participants_can_edit, edit_locked_at')

@@ -4,6 +4,7 @@ import { PublicThrottleModule } from '../../common/throttle/public-throttle.modu
 import { OrganiserManagerGuard } from '../organiser.guard';
 import {
   MyTeamMembersController,
+  GuestTeamMembersController,
   OrganiserCompetitionsController,
   PublicResultsController,
   PublicWaitlistController,
@@ -20,6 +21,7 @@ import { WaitlistService } from './waitlist.service';
     PublicWaitlistController,
     PublicResultsController,
     MyTeamMembersController,
+    GuestTeamMembersController,
   ],
   providers: [
     ResultsService,

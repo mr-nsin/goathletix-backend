@@ -22,6 +22,29 @@ const W = (id: string): OwnershipEntry => ({
 });
 
 export const OWNERSHIP: Record<string, OwnershipEntry> = {
+  'RefundsController.quote': {
+    spec: '../payments/refunds.spec.ts',
+    test: 'RefundsController.quote',
+  },
+  'RefundsController.send': {
+    spec: '../payments/refunds.spec.ts',
+    test: 'RefundsController.send',
+  },
+  'OrganiserUploadsController.upload': {
+    spec: '../uploads/uploads.spec.ts',
+    test: 'OrganiserUploadsController.upload',
+  },
+  'OrganiserUploadsController.photo': {
+    spec: '../uploads/uploads.spec.ts',
+    test: 'OrganiserUploadsController.photo',
+  },
+  'LedgerController.addons': {
+    spec: '../payments/refunds.spec.ts',
+    test: 'LedgerController.addons',
+  },
+  'LedgerController.statement': {
+    organizerOnly: 'filtered by this organiser; the path has no other id',
+  },
   // GA-077 stream C: discounts, virtual activities, waiver signing at the desk.
   'DiscountsController.list': tenant('DiscountsController.list'),
   'DiscountsController.create': tenant('DiscountsController.create'),

@@ -1,8 +1,18 @@
 import { HttpException } from '@nestjs/common';
 import { SellerCommerceService } from './seller-commerce.service';
+import { SellerCouponsService } from './seller-coupons.service';
+import { SellerEngageService } from './seller-engage.service';
+import { SellerOrdersService } from './seller-orders.service';
+import { SellerTeamService } from './seller-team.service';
 import { SellerProductsService } from './seller-products.service';
 import { SellerService } from './seller.service';
-import { eqs, fakeSupabase, isWrite, type Query } from './seller.testkit';
+import {
+  eqs,
+  fakeSupabase,
+  isWrite,
+  written,
+  type Query,
+} from './seller.testkit';
 
 /**
  * Tenant isolation for the seller routes. The service key bypasses row security, so each service must
@@ -43,6 +53,10 @@ function env() {
     products: new SellerProductsService(w.supabase),
     commerce: new SellerCommerceService(w.supabase),
     seller: new SellerService(w.supabase),
+    fulfilment: new SellerOrdersService(w.supabase),
+    coupons: new SellerCouponsService(w.supabase),
+    engage: new SellerEngageService(w.supabase),
+    members: new SellerTeamService(w.supabase),
   };
 }
 
@@ -206,3 +220,126 @@ describe('seller tenant isolation: lists and reads stay inside the seller', () =
     expectIsolated(e.queries);
   });
 });
+
+const FOREIGN = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+describe('seller tenant isolation: orders, coupons, questions and team', () => {
+  const refusals: [string, (e: ReturnType<typeof env>) => Promise<unknown>][] =
+    [
+      ['SellerStoreController.order', (e) => e.fulfilment.get(SELLER, FOREIGN)],
+      [
+        'SellerStoreController.advanceOrder',
+        (e) =>
+          e.fulfilment.advance(SELLER, USER, FOREIGN, { status: 'accepted' }),
+      ],
+      [
+        'SellerStoreController.decideReturn',
+        (e) =>
+          e.fulfilment.decideReturn(SELLER, USER, FOREIGN, {
+            status: 'approved',
+          }),
+      ],
+      [
+        'SellerStoreController.updateCoupon',
+        (e) =>
+          e.coupons.update(SELLER, USER, FOREIGN, dto({ is_active: false })),
+      ],
+      [
+        'SellerStoreController.replyReview',
+        (e) => e.engage.reply(SELLER, USER, FOREIGN, 'Thank you'),
+      ],
+    ];
+  for (const [title, call] of refusals)
+    it(title, async () => {
+      const e = env();
+      await refused(call(e));
+      expect(e.queries.filter(isWrite)).toHaveLength(0);
+      for (const q of e.queries)
+        expect(eqs(q).some(([, v]) => v === SELLER)).toBe(true);
+    });
+
+  // Writes filtered by the store: a foreign id matches no row, so the answer is 404.
+  it('SellerStoreController.answerQuestion', async () => {
+    const e = env();
+    await refused(e.engage.answer(SELLER, USER, FOREIGN, { answer: 'Yes' }));
+    expectScopedWrites(e.queries);
+  });
+  it('SellerStoreController.revokeInvitation', async () => {
+    const e = env();
+    await refused(e.members.revoke(SELLER, USER, FOREIGN));
+    expectScopedWrites(e.queries);
+  });
+  it('SellerStoreController.changeMember', async () => {
+    const e = env();
+    await refused(
+      e.members.changeMember(SELLER, USER, FOREIGN, { role: 'staff' }),
+    );
+    expectScopedWrites(e.queries);
+  });
+  it('SellerStoreController.removeMember', async () => {
+    const e = env();
+    await refused(
+      e.members.changeMember(SELLER, USER, FOREIGN, { remove: true }),
+    );
+    expectScopedWrites(e.queries);
+  });
+
+  const reads: [string, (e: ReturnType<typeof env>) => Promise<unknown>][] = [
+    ['SellerStoreController.listCoupons', (e) => e.coupons.list(SELLER)],
+    ['SellerStoreController.questions', (e) => e.engage.questions(SELLER)],
+    ['SellerStoreController.insights', (e) => e.engage.insights(SELLER)],
+    ['SellerStoreController.auditLog', (e) => e.engage.audit(SELLER)],
+    [
+      'SellerStoreController.notifications',
+      (e) => e.engage.notifications(SELLER),
+    ],
+    ['SellerStoreController.helpList', (e) => e.engage.help(SELLER)],
+    ['SellerStoreController.invitations', (e) => e.members.invitations(SELLER)],
+  ];
+  for (const [title, call] of reads)
+    it(title, async () => {
+      const e = env();
+      await call(e);
+      expect(e.queries.length).toBeGreaterThan(0);
+      for (const q of e.queries)
+        expect(eqs(q).some(([, v]) => v === SELLER)).toBe(true);
+      expect(e.queries.filter(isWrite)).toHaveLength(0);
+    });
+
+  // These write rows that carry the store id taken from the guarded path.
+  const writes: [string, (e: ReturnType<typeof env>) => Promise<unknown>][] = [
+    [
+      'SellerStoreController.askHelp',
+      (e) =>
+        e.engage.askHelp(SELLER, USER, {
+          subject: 'Hello',
+          message: 'A question for you',
+        }),
+    ],
+    [
+      'SellerStoreController.submitKyc',
+      (e) => e.seller.submitKyc(SELLER, USER, dto({ legal_name: 'Acme' })),
+    ],
+    [
+      'SellerStoreController.invite',
+      (e) => e.members.invite(SELLER, USER, 'a@example.com', 'staff'),
+    ],
+  ];
+  for (const [title, call] of writes)
+    it(title, async () => {
+      const e = env();
+      await call(e).catch(() => undefined);
+      const rows = e.queries
+        .filter(isWrite)
+        .map((q) => written(q))
+        .filter((w) => w && 'seller_id' in w);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((w) => w?.seller_id === SELLER)).toBe(true);
+    });
+});
+
+function expectScopedWrites(queries: Query[]) {
+  expect(queries.length).toBeGreaterThan(0);
+  for (const q of queries)
+    expect(eqs(q).some(([, v]) => v === SELLER)).toBe(true);
+}

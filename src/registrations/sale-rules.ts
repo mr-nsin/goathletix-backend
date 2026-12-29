@@ -154,6 +154,7 @@ export function ageOnDay(
 /* ------------------------------------------------------------------ */
 
 export interface FeeItem {
+  id?: string;
   kind: string;
   name: string;
   amount_inr: number;
@@ -245,7 +246,8 @@ export function platformFee(base: number, pct: number): number {
  * The order's money, computed on the server only. With no custom fees and no coupon this is exactly the old rule
  * (tax = rate on the subtotal when prices are tax-exclusive), so events without fees keep identical totals.
  * Order: subtotal, minus the coupon, GST on what is left, plus the organiser's always-charged custom fees (one of each per
- * order, not taxed). Add-ons are opt-in and not sold at checkout yet, so they are never added here.
+ * order, not taxed). `addonsInr` is the sum of the add-ons the buyer picked: part of the subtotal, taxed like a ticket,
+ * never discounted by a code.
  */
 export function orderMoney(
   prices: number[],
@@ -254,9 +256,11 @@ export function orderMoney(
   discount: number,
   fees: FeeItem[],
   feePct = 0,
+  addonsInr = 0,
 ) {
-  const subtotal = prices.reduce((n, p) => n + p, 0);
-  const off = Math.min(Math.max(discount, 0), subtotal);
+  const tickets = prices.reduce((n, p) => n + p, 0);
+  const subtotal = tickets + addonsInr;
+  const off = Math.min(Math.max(discount, 0), tickets);
   const tax =
     taxMode === 'exclusive' && gstRate
       ? Math.round(((subtotal - off) * gstRate) / 100)

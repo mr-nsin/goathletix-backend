@@ -4,8 +4,10 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  Optional,
   NotFoundException,
 } from '@nestjs/common';
+import { NotifyService } from '../../common/mail/notify.service';
 import { SupabaseService } from '../../supabase.service';
 import { cast, writeAudit } from '../waivers/audit-log';
 import {
@@ -44,7 +46,10 @@ interface TicketRow {
 export class CertificatesService {
   private readonly logger = new Logger(CertificatesService.name);
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    @Optional() private readonly notify?: NotifyService,
+  ) {}
 
   async list(organizerId: string): Promise<TemplateRow[]> {
     const { data, error } = await this.supabase.client
@@ -229,6 +234,7 @@ export class CertificatesService {
       if (error) this.fail('issue', error);
       issued.push(...((data ?? []) as unknown as typeof issued));
     }
+    void this.notify?.certificates(organizerId, eventId, issued);
     await writeAudit(this.supabase, this.logger, {
       organizerId,
       eventId,

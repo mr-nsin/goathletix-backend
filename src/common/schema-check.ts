@@ -31,6 +31,10 @@ export const REQUIRED_SCHEMA: ExpectedSchema = {
     organiser_form_replies: ['id', 'form_id', 'organizer_id'],
     organiser_questions: ['id', 'organizer_id', 'event_id', 'status'],
     privacy_requests: ['id', 'user_id', 'status'],
+    ticket_addons: ['id', 'order_id', 'ticket_id', 'amount_inr'],
+    participants: ['id', 'photo_path'],
+    payments: ['id', 'order_id', 'provider_order_id', 'status'],
+    refunds: ['id', 'payment_id', 'provider_refund_id', 'status'],
     organizers: [
       'id',
       'tagline',
@@ -38,6 +42,11 @@ export const REQUIRED_SCHEMA: ExpectedSchema = {
       'public_phone',
       'gallery_urls',
     ],
+    // GA-078 seller launch (pending 20270101000001).
+    product_reviews: ['id', 'seller_reply', 'seller_replied_at'],
+    product_questions: ['id', 'seller_id', 'product_id', 'status'],
+    seller_invitations: ['id', 'seller_id', 'token_hash', 'role'],
+    seller_help_requests: ['id', 'seller_id', 'status', 'reply'],
   },
   functions: [
     'confirm_order_tickets',

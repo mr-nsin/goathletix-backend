@@ -9,6 +9,7 @@ import {
 import { SupabaseService } from '../supabase.service';
 import { writeSellerAudit } from './seller.audit';
 import type { ApplyDto, UpdateProfileDto } from './dto/seller.dto';
+import type { KycDto } from './dto/seller-ops.dto';
 import { slugify } from './seller.logic';
 import {
   fail,
@@ -171,16 +172,64 @@ export class SellerService {
       'profile kyc',
       this.supabase.client
         .from('seller_private')
-        .select('kyc_status, kyc_verified_at, business_type, legal_name')
+        .select(
+          'kyc_status, kyc_verified_at, business_type, legal_name, gstin, registered_address, kyc_notes',
+        )
         .eq('seller_id', sellerId)
         .limit(1),
     );
+    const { gstin, ...safeKyc } = kyc.rows[0] ?? {
+      kyc_status: 'not_started',
+    };
     return {
       ...res.data,
       banner_url: (res.data.banner_url as string | null | undefined) ?? null,
       banner_supported: 'banner_url' in res.data,
-      kyc: kyc.rows[0] ?? { kyc_status: 'not_started' },
+      // The GSTIN holds the PAN, so only its ends go back to the browser.
+      kyc: { ...safeKyc, gstin_masked: maskGstin(gstin) },
     };
+  }
+
+  /** Business details for staff review. A verified store cannot rewrite them itself. */
+  async submitKyc(sellerId: string, userId: string, dto: KycDto) {
+    const current = await this.supabase.client
+      .from('seller_private')
+      .select('kyc_status, gstin')
+      .eq('seller_id', sellerId)
+      .maybeSingle<{ kyc_status: string; gstin: string | null }>();
+    if (current.error) fail(this.logger, 'kyc lookup', current.error);
+    if (current.data?.kyc_status === 'verified')
+      throw new ConflictException(
+        'Your details are verified. Ask GoAthletix support to change them.',
+      );
+    const { error } = await this.supabase.client.from('seller_private').upsert(
+      {
+        seller_id: sellerId,
+        legal_name: dto.legal_name,
+        business_type: dto.business_type,
+        // Left out, the number already on file stays.
+        gstin: dto.gstin ?? current.data?.gstin ?? null,
+        registered_address: {
+          line: dto.address_line,
+          city: dto.city,
+          state: dto.state,
+          pincode: dto.pincode,
+        },
+        kyc_status: 'submitted',
+        kyc_notes: null,
+      },
+      { onConflict: 'seller_id' },
+    );
+    if (error) fail(this.logger, 'kyc save', error);
+    await writeSellerAudit(this.supabase, {
+      sellerId,
+      actorUserId: userId,
+      action: 'kyc.submit',
+      entityType: 'seller',
+      entityId: sellerId,
+      summary: 'Business details sent for review',
+    });
+    return { kyc_status: 'submitted' };
   }
 
   async updateProfile(sellerId: string, userId: string, dto: UpdateProfileDto) {
@@ -224,3 +273,8 @@ export class SellerService {
     return { saved: true, banner_saved: bannerSaved };
   }
 }
+
+const maskGstin = (v: unknown) =>
+  typeof v === 'string' && v.length === 15
+    ? `${v.slice(0, 2)}${'*'.repeat(9)}${v.slice(-4)}`
+    : null;

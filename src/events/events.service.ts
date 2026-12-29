@@ -27,7 +27,12 @@ import {
 } from './event-page-extras';
 import { isSlugShaped } from '../common/event-slug';
 import { shapeCourses } from '../organiser/event-page/course.logic';
+import { cleanRules } from '../payments/refund-rules';
 import { buyerFeePct } from '../registrations/sale-rules';
+
+/** Search, pixel and news settings of the event form (20261211000031), asked for with the page and dropped if absent. */
+const PAGE_META_COLUMNS =
+  'seo_title, seo_description, seo_keywords, noindex, meta_pixel_id, news_url';
 
 const EVENT_COLUMNS =
   'id, source_id, event_name, sport_type, description, slug, start_date, end_date, city, state, venue, distance_options, elevation_gain, difficulty, price_range, registration_url, registration_opens_at, registration_closes_at, poster_url, is_popular, age_categories, discipline_slugs, organizer_id, organizer_name, club_id, is_club_activity, interest_count, terrain, is_virtual, status, created_at, updated_at';
@@ -995,8 +1000,17 @@ export class EventsService {
         .maybeSingle();
 
     let { data: row, error } = await fetchEvent(
-      `${buildDetailsSelect(true)}, courses`,
+      `${buildDetailsSelect(true)}, courses, ${PAGE_META_COLUMNS}`,
     );
+    if (
+      error &&
+      isUndefinedColumnError(error) &&
+      /seo_|noindex|meta_pixel|news_url/.test(error.message)
+    ) {
+      ({ data: row, error } = await fetchEvent(
+        `${buildDetailsSelect(true)}, courses`,
+      ));
+    }
     // GA-077 courses column (pending SQL) not there yet: everything else is unchanged.
     if (
       error &&
@@ -1042,6 +1056,8 @@ export class EventsService {
       landingRows,
       landingDefaultRows,
       switchRows,
+      ruleRows,
+      addonRows,
     ] = await Promise.all([
       Promise.resolve(
         client
@@ -1219,6 +1235,31 @@ export class EventsService {
           .select('buyer_details_only, show_remaining, application_based')
           .eq('event_id', id),
       ),
+      this.safeChildRows<{ cancellation_rules: unknown }>(
+        'findDetails:event_settings.cancellation_rules',
+        () =>
+          client
+            .from('event_settings')
+            .select('cancellation_rules')
+            .eq('event_id', id),
+      ),
+      this.safeChildRows<{ id: string; name: string; amount_inr: number }>(
+        'findDetails:event_fee_items.addons',
+        async () => {
+          // Offered only once the order lines have somewhere to go (supabase/pending/20261231000001).
+          const ready = await client
+            .from('ticket_addons')
+            .select('id')
+            .limit(0);
+          if (ready.error) return { data: [], error: null };
+          return client
+            .from('event_fee_items')
+            .select('id, name, amount_inr')
+            .eq('event_id', id)
+            .eq('kind', 'addon')
+            .eq('is_active', true);
+        },
+      ),
     ]);
 
     const ticketRows = this.rowsOrThrow<TicketTypeRow>(
@@ -1256,6 +1297,12 @@ export class EventsService {
       courses,
       fee_paid_by,
       platform_fee_pct,
+      seo_title,
+      seo_description,
+      seo_keywords,
+      noindex,
+      meta_pixel_id,
+      news_url,
       ...event
     } = row as unknown as Record<string, unknown> & {
       organizer?: unknown;
@@ -1379,6 +1426,16 @@ export class EventsService {
           fee_paid_by: fee_paid_by as string | null | undefined,
           platform_fee_pct: platform_fee_pct as string | null | undefined,
         }),
+        page_meta: {
+          seo_title: seo_title ?? null,
+          seo_description: seo_description ?? null,
+          seo_keywords: seo_keywords ?? null,
+          noindex: noindex === true,
+          meta_pixel_id: meta_pixel_id ?? null,
+          news_url: news_url ?? null,
+        },
+        refund_rules: cleanRules(ruleRows[0]?.cancellation_rules),
+        addons: addonRows,
         // Only a published, valid config is exposed; null means the Classic page.
         landing:
           publishedLandingOrNull(landingRows[0]?.landing) ??

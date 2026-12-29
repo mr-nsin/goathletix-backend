@@ -45,6 +45,34 @@ export const SELLER_OWNERSHIP: Record<string, SellerOwnership> = {
   'SellerStoreController.reviews': t('SellerStoreController.reviews'),
   'SellerStoreController.payouts': t('SellerStoreController.payouts'),
   'SellerStoreController.team': t('SellerStoreController.team'),
+  'SellerStoreController.order': t('SellerStoreController.order'),
+  'SellerStoreController.advanceOrder': t('SellerStoreController.advanceOrder'),
+  'SellerStoreController.decideReturn': t('SellerStoreController.decideReturn'),
+  'SellerStoreController.listCoupons': t('SellerStoreController.listCoupons'),
+  'SellerStoreController.createCoupon': {
+    sellerOnly: 'inserts a coupon owned by :sellerId; the body carries no ids',
+  },
+  'SellerStoreController.updateCoupon': t('SellerStoreController.updateCoupon'),
+  'SellerStoreController.replyReview': t('SellerStoreController.replyReview'),
+  'SellerStoreController.questions': t('SellerStoreController.questions'),
+  'SellerStoreController.answerQuestion': t(
+    'SellerStoreController.answerQuestion',
+  ),
+  'SellerStoreController.insights': t('SellerStoreController.insights'),
+  'SellerStoreController.auditLog': t('SellerStoreController.auditLog'),
+  'SellerStoreController.notifications': t(
+    'SellerStoreController.notifications',
+  ),
+  'SellerStoreController.helpList': t('SellerStoreController.helpList'),
+  'SellerStoreController.askHelp': t('SellerStoreController.askHelp'),
+  'SellerStoreController.submitKyc': t('SellerStoreController.submitKyc'),
+  'SellerStoreController.invitations': t('SellerStoreController.invitations'),
+  'SellerStoreController.invite': t('SellerStoreController.invite'),
+  'SellerStoreController.revokeInvitation': t(
+    'SellerStoreController.revokeInvitation',
+  ),
+  'SellerStoreController.changeMember': t('SellerStoreController.changeMember'),
+  'SellerStoreController.removeMember': t('SellerStoreController.removeMember'),
 };
 
 /**
@@ -53,11 +81,55 @@ export const SELLER_OWNERSHIP: Record<string, SellerOwnership> = {
  */
 export const SELLER_CLASSIFICATION: Record<
   string,
-  { kind: 'user' | 'seller'; why: string }
+  { kind: 'public' | 'user' | 'staff' | 'seller'; why: string }
 > = {
+  'StoreController.store': {
+    kind: 'public',
+    why: 'active store and its approved products; public throttle',
+  },
+  'StoreController.product': {
+    kind: 'public',
+    why: 'approved product of an active store; public throttle',
+  },
+  'StoreController.track': {
+    kind: 'public',
+    why: 'counts a view or click on an approved product; public throttle',
+  },
+  'StoreController.ask': {
+    kind: 'user',
+    why: 'question saved under the caller, on an approved product only',
+  },
+  'StaffSellersController.sellers': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  'StaffSellersController.decideSeller': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  'StaffSellersController.productQueue': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  'StaffSellersController.reviewProduct': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  'StaffSellersController.helpQueue': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
+  'StaffSellersController.replyHelp': {
+    kind: 'staff',
+    why: 'platform staff allowlist',
+  },
   'SellerController.me': {
     kind: 'user',
     why: 'sellers of the caller only (owner_id or an active membership of the caller)',
+  },
+  'SellerController.accept': {
+    kind: 'user',
+    why: 'single-use token bound to the invited email',
   },
   'SellerController.apply': {
     kind: 'user',

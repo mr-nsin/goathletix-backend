@@ -21,21 +21,34 @@ export const SELLER_PERMISSIONS = [
   'payouts.read',
   'team.read',
   'overview.read',
+  'orders.write',
+  'returns.write',
+  'reviews.write',
+  'coupons.read',
+  'coupons.write',
+  'audit.read',
+  'help.use',
+  'team.write',
+  'kyc.write',
 ] as const;
 export type SellerPermission = (typeof SELLER_PERMISSIONS)[number];
 
 /**
  * owner: everything.
- * manager: everything except nothing is withheld in phase 1 (team changes and KYC are not routes yet).
- * staff: look and update stock. No listing edits, no submit, no money, no profile writes.
+ * manager: everything except changing the team and sending business (KYC) details.
+ * staff: look, pack and ship orders, and update stock. No listing edits, no submit, no money, no profile writes.
  */
 export const SELLER_ROLE_PERMISSIONS: Record<
   SellerRole,
   readonly SellerPermission[]
 > = {
   owner: SELLER_PERMISSIONS,
-  manager: SELLER_PERMISSIONS,
+  manager: SELLER_PERMISSIONS.filter(
+    (p) => p !== 'team.write' && p !== 'kyc.write',
+  ),
   staff: [
+    'orders.write',
+    'help.use',
     'overview.read',
     'profile.read',
     'products.read',
@@ -65,6 +78,15 @@ export const SELLER_PERMISSION_LABELS: Record<SellerPermission, string> = {
   'payouts.read': 'view payouts',
   'team.read': 'view the team',
   'overview.read': 'view the overview',
+  'orders.write': 'update orders',
+  'returns.write': 'respond to returns',
+  'reviews.write': 'reply to reviews and questions',
+  'coupons.read': 'view coupons',
+  'coupons.write': 'create or change coupons',
+  'audit.read': 'view the activity log',
+  'help.use': 'ask for help',
+  'team.write': 'change the team',
+  'kyc.write': 'send business details',
 };
 
 /** Maps the stored club_role (or a dashboard name) to a seller role. Unknown means no access. */

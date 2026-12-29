@@ -40,6 +40,9 @@ import { QuestionsModule } from './organiser/questions/questions.module';
 import { SurveysModule } from './organiser/surveys/surveys.module';
 import { PublicFormsModule } from './organiser/public-forms/public-forms.module';
 
+import { MailModule } from './common/mail/mail.module';
+import { PaymentsModule } from './payments/payments.module';
+import { UploadsModule } from './uploads/uploads.module';
 import { HelpModule } from './organiser/help/help.module';
 import { NotificationsModule } from './organiser/notifications/notifications.module';
 import { DiscountsModule } from './organiser/discounts/discounts.module';
@@ -47,6 +50,9 @@ import { VirtualModule } from './organiser/virtual/virtual.module';
 
 @Module({
   imports: [
+    MailModule,
+    PaymentsModule,
+    UploadsModule,
     DiscountsModule,
     VirtualModule,
     HealthModule,

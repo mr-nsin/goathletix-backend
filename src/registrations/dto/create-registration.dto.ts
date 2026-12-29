@@ -44,6 +44,12 @@ export class SeatDto {
   @IsOptional() @IsObject() answers?: Record<string, unknown>;
   /** One of the event's divisions (see `divisions` in GET /events/:id/details). Required when the event has divisions that fit this participant. */
   @IsOptional() @IsUUID() division_id?: string;
+  /** Optional extras the organiser sells with a ticket (ids of the event's add-on fee items). Priced on the server. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsUUID(undefined, { each: true })
+  addons?: string[];
   /** Team entries only: the team's name and head count. */
   @IsOptional() @IsString() @Length(2, 60) team_name?: string;
   @IsOptional() @IsInt() @Min(1) @Max(50) team_size?: number;

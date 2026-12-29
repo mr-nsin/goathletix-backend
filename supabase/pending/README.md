@@ -43,5 +43,8 @@ Hand-run SQL that is NOT in `supabase/migrations/` on purpose: the Supabase GitH
 | 20261230000030_organiser_webhooks.sql | organiser_webhooks, organiser_webhook_deliveries (RLS on, no policy) and two ticket triggers that queue deliveries | Applied 2026-12-28 |
 | 20261230000031_event_series_owner.sql | event_series.organizer_id, so a series belongs to one organiser | Applied 2026-12-28 |
 | 20261230000032_event_photo_links.sql | event_photo_links: race photo gallery and BIB links (RLS on, no policy) | Applied 2026-12-28 |
+| 20270101000001_seller_launch.sql | GA-078 product_reviews.seller_reply (guarded), product_questions, seller_invitations, seller_help_requests (RLS on, no policy) | NOT APPLIED |
+| 20261231000001_online_payments_addons.sql | ticket_addons (RLS on, no policy) and two unique indexes on payments | Not applied |
+| 20261231000002_storage_images.sql | Storage buckets event-media (public) and participant-photos (private), participants.photo_path | Not applied |
 
 Irreversible scripts live in `../manual/` and are never listed here.

@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { timingSafeEqual } from 'crypto';
+import { changesClosed } from '../../registrations/changes-window';
 import { SupabaseService } from '../../supabase.service';
 import type { GuestRequestDto } from './dto/registrations-admin.dto';
 
@@ -96,6 +97,7 @@ export class GuestTicketsService {
     const policy = {
       allow_name_correction:
         settings?.participants_can_edit !== false &&
+        !(await changesClosed(this.supabase.client, ticket.event_id)) &&
         OPEN_TICKET.includes(ticket.status),
       allow_cancellation:
         settings?.allow_cancellation === true &&
@@ -131,7 +133,10 @@ export class GuestTicketsService {
     const settings = await this.eventSettings(ticket.event_id);
 
     if (dto.kind === 'name_correction') {
-      if (settings?.participants_can_edit === false)
+      if (
+        settings?.participants_can_edit === false ||
+        (await changesClosed(this.supabase.client, ticket.event_id))
+      )
         throw new ConflictException(
           'The organiser has closed changes to entries for this event',
         );

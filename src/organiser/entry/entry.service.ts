@@ -3,8 +3,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { NotifyService } from '../../common/mail/notify.service';
 import { newEntryToken, orderIsLive } from '../../registrations/entry-gate';
 import { istToday } from '../../registrations/registrations.logic';
 import { eventRefusal } from '../../registrations/sale-rules';
@@ -17,6 +19,7 @@ export const APPLICATION_PAGE = 500;
 
 interface OpenEvent {
   id: string;
+  organizer_id?: string | null;
   event_name: string;
   status: string;
   start_date: string | null;
@@ -48,7 +51,10 @@ const COLUMNS =
 export class EntryService {
   private readonly logger = new Logger(EntryService.name);
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    @Optional() private readonly notify?: NotifyService,
+  ) {}
 
   /* ---------------- public ---------------- */
 
@@ -57,7 +63,7 @@ export class EntryService {
     const { data: ev, error } = await client
       .from('events')
       .select(
-        'id, event_name, status, start_date, end_date, registration_opens_at, registration_closes_at',
+        'id, organizer_id, event_name, status, start_date, end_date, registration_opens_at, registration_closes_at',
       )
       .eq('id', eventId)
       .eq('visibility', 'public')
@@ -125,6 +131,15 @@ export class EntryService {
         );
       failWith(this.logger, 'save the application', saved.error);
     }
+    void this.notify?.application({
+      organizerId: ev.organizer_id ?? null,
+      eventId,
+      eventName: ev.event_name,
+      name: dto.name,
+      email: dto.email.toLowerCase(),
+      token,
+      status: 'received',
+    });
     return { token };
   }
 
@@ -196,15 +211,22 @@ export class EntryService {
     const client = this.supabase.client;
     const found = await client
       .from('event_applications')
-      .select('id, event_id, order_id, events!inner(organizer_id)')
+      .select(
+        'id, event_id, order_id, name, email, token, events!inner(organizer_id, event_name)',
+      )
       .eq('id', applicationId)
       .eq('events.organizer_id', organizerId)
       .maybeSingle();
     if (found.error) failWith(this.logger, 'load the application', found.error);
     if (!found.data) throw new NotFoundException('Application not found');
-    const row = typed<{ event_id: string; order_id: string | null }>(
-      found.data,
-    );
+    const row = typed<{
+      event_id: string;
+      order_id: string | null;
+      name: string;
+      email: string;
+      token: string;
+      events: { event_name?: string } | null;
+    }>(found.data);
     if (
       status === 'rejected' &&
       row.order_id &&
@@ -239,6 +261,15 @@ export class EntryService {
       summary:
         status === 'approved' ? 'Application approved' : 'Application rejected',
       changes: { status },
+    });
+    void this.notify?.application({
+      organizerId,
+      eventId: row.event_id,
+      eventName: row.events?.event_name ?? 'the event',
+      name: row.name,
+      email: row.email,
+      token: row.token,
+      status,
     });
     return { id: applicationId, status };
   }

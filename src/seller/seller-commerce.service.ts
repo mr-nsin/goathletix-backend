@@ -9,7 +9,7 @@ import {
   shipTo,
   type VariantStock,
 } from './seller.logic';
-import { fail, meta, pageArgs, soft } from './seller.shared';
+import { fail, isMissingColumn, meta, pageArgs, soft } from './seller.shared';
 
 type Row = Record<string, unknown>;
 const ORDER_STATUSES = [
@@ -215,24 +215,29 @@ export class SellerCommerceService {
 
   async reviews(sellerId: string, query: PageQueryDto) {
     const { page, limit, from, to } = pageArgs(query.page, query.limit);
-    const res = await soft<Row>(
-      this.logger,
-      'reviews list',
+    const run = (extra: string) =>
       this.supabase.client
         .from('product_reviews')
         .select(
-          'id, rating, body, created_at, product:products!inner(title, seller_id)',
-          {
-            count: 'exact',
-          },
+          `id, rating, body, created_at${extra}, product:products!inner(title, seller_id)`,
+          { count: 'exact' },
         )
         .eq('product.seller_id', sellerId)
         .eq('status', 'published')
         .order('created_at', { ascending: false })
-        .range(from, to),
+        .range(from, to);
+    // The reply columns arrive with pending SQL 20270101000001; without them the list still works.
+    let raw = await run(', seller_reply, seller_replied_at');
+    const repliesSupported = !isMissingColumn(raw.error);
+    if (!repliesSupported) raw = await run('');
+    const res = await soft<Row>(
+      this.logger,
+      'reviews list',
+      Promise.resolve(raw as unknown as { data: Row[] | null; error: null }),
     );
     return {
       available: res.available,
+      replies_supported: repliesSupported,
       data: res.rows.map((r) => {
         const { product, ...rest } = r;
         return {

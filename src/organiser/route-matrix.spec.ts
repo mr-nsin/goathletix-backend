@@ -284,6 +284,43 @@ Object.assign(OTHER, {
   },
 });
 
+// Online payments.
+Object.assign(OTHER, {
+  'PaymentsController.config': {
+    kind: 'public',
+    why: 'whether payments are on, and the public key id',
+  },
+  'PaymentsController.create': {
+    kind: 'public',
+    why: 'unguessable order id; amount read from the order; rate limited',
+  },
+  'PaymentsController.verify': {
+    kind: 'public',
+    why: 'needs a signature made with the key secret; rate limited',
+  },
+  'PaymentsController.webhook': {
+    kind: 'public',
+    why: 'needs the webhook signature over the raw body; unlimited so retries land',
+  },
+});
+
+// Ticket link routes: participant photo and team members.
+Object.assign(
+  OTHER,
+  Object.fromEntries(
+    [
+      'GuestPhotoController.get',
+      'GuestPhotoController.upload',
+      'GuestTeamMembersController.list',
+      'GuestTeamMembersController.add',
+      'GuestTeamMembersController.remove',
+    ].map((id) => [
+      id,
+      { kind: 'public' as const, why: 'private ticket link; rate limited' },
+    ]),
+  ),
+);
+
 const SRC_ORGANISER = __dirname;
 
 describe('route matrix: discovery', () => {

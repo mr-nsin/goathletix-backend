@@ -214,6 +214,7 @@ export class EventPageFieldsDto {
   @Optional() @Matches(DATE_OR_EMPTY) kit_collection_opens_on?: string; // -> bib_expo_opens_at
   @Optional() @Matches(DATE_OR_EMPTY) kit_collection_closes_on?: string; // -> bib_expo_closes_at
   @Optional() @Matches(DATE_OR_EMPTY) certificate_available_on?: string; // -> certificate_available_at
+  @Optional() @Matches(DATE_OR_EMPTY) changes_allowed_on?: string; // -> changes_allowed_until
 
   // ticketing
   @Optional() @IsIn(['platform', 'external', 'none']) ticketing_mode?:

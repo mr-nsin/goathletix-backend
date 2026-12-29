@@ -108,6 +108,7 @@ export const WINDOW_COLUMNS: readonly [string, string, 'start' | 'end'][] = [
   ['kit_collection_opens_on', 'bib_expo_opens_at', 'start'],
   ['kit_collection_closes_on', 'bib_expo_closes_at', 'end'],
   ['certificate_available_on', 'certificate_available_at', 'start'],
+  ['changes_allowed_on', 'changes_allowed_until', 'end'],
 ];
 export const dayToTimestamp = (day: string, edge: 'start' | 'end') =>
   `${day}${edge === 'start' ? 'T06:00:00+05:30' : 'T23:59:59+05:30'}`;

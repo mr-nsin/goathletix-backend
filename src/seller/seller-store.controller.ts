@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -24,6 +25,23 @@ import {
   UpdateProfileDto,
   UpdateVariantDto,
 } from './dto/seller.dto';
+import {
+  AnswerDto,
+  CreateCouponDto,
+  DaysQueryDto,
+  HelpDto,
+  InviteSellerDto,
+  KycDto,
+  MemberRoleDto,
+  OrderStatusDto,
+  ReplyDto,
+  ReturnDecisionDto,
+  UpdateCouponDto,
+} from './dto/seller-ops.dto';
+import { SellerCouponsService } from './seller-coupons.service';
+import { SellerEngageService } from './seller-engage.service';
+import { SellerOrdersService } from './seller-orders.service';
+import { SellerTeamService } from './seller-team.service';
 import { SellerCommerceService } from './seller-commerce.service';
 import { SellerProductsService } from './seller-products.service';
 import { SellerManagerGuard } from './seller.guard';
@@ -39,6 +57,10 @@ export class SellerStoreController {
     private readonly seller: SellerService,
     private readonly products: SellerProductsService,
     private readonly commerce: SellerCommerceService,
+    private readonly fulfilment: SellerOrdersService,
+    private readonly coupons: SellerCouponsService,
+    private readonly engage: SellerEngageService,
+    private readonly members: SellerTeamService,
   ) {}
 
   @RequireSellerPermission('profile.read')
@@ -240,5 +262,195 @@ export class SellerStoreController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.commerce.team(sellerId, user.id);
+  }
+
+  @RequireSellerPermission('orders.read')
+  @Get('orders/:orderId')
+  order(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ) {
+    return this.fulfilment.get(sellerId, orderId);
+  }
+
+  @RequireSellerPermission('orders.write')
+  @Patch('orders/:orderId/status')
+  advanceOrder(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: OrderStatusDto,
+  ) {
+    return this.fulfilment.advance(sellerId, user.id, orderId, dto);
+  }
+
+  @RequireSellerPermission('returns.write')
+  @Patch('returns/:returnId')
+  decideReturn(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Param('returnId', ParseUUIDPipe) returnId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ReturnDecisionDto,
+  ) {
+    return this.fulfilment.decideReturn(sellerId, user.id, returnId, dto);
+  }
+
+  @RequireSellerPermission('coupons.read')
+  @Get('coupons')
+  listCoupons(@Param('sellerId', ParseUUIDPipe) sellerId: string) {
+    return this.coupons.list(sellerId);
+  }
+
+  @RequireSellerPermission('coupons.write')
+  @Post('coupons')
+  @HttpCode(201)
+  createCoupon(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreateCouponDto,
+  ) {
+    return this.coupons.create(sellerId, user.id, dto);
+  }
+
+  @RequireSellerPermission('coupons.write')
+  @Patch('coupons/:couponId')
+  updateCoupon(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Param('couponId', ParseUUIDPipe) couponId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: UpdateCouponDto,
+  ) {
+    return this.coupons.update(sellerId, user.id, couponId, dto);
+  }
+
+  @RequireSellerPermission('reviews.write')
+  @Put('reviews/:reviewId/reply')
+  replyReview(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Param('reviewId', ParseUUIDPipe) reviewId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ReplyDto,
+  ) {
+    return this.engage.reply(sellerId, user.id, reviewId, dto.reply);
+  }
+
+  @RequireSellerPermission('reviews.read')
+  @Get('questions')
+  questions(@Param('sellerId', ParseUUIDPipe) sellerId: string) {
+    return this.engage.questions(sellerId);
+  }
+
+  @RequireSellerPermission('reviews.write')
+  @Patch('questions/:questionId')
+  answerQuestion(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Param('questionId', ParseUUIDPipe) questionId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: AnswerDto,
+  ) {
+    return this.engage.answer(sellerId, user.id, questionId, dto);
+  }
+
+  @RequireSellerPermission('overview.read')
+  @Get('insights')
+  insights(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Query() query: DaysQueryDto,
+  ) {
+    return this.engage.insights(sellerId, query.days);
+  }
+
+  @RequireSellerPermission('audit.read')
+  @Get('audit')
+  auditLog(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Query() query: PageQueryDto,
+  ) {
+    return this.engage.audit(sellerId, query.page, query.limit);
+  }
+
+  @RequireSellerPermission('overview.read')
+  @Get('notifications')
+  notifications(@Param('sellerId', ParseUUIDPipe) sellerId: string) {
+    return this.engage.notifications(sellerId);
+  }
+
+  @RequireSellerPermission('help.use')
+  @Get('help')
+  helpList(@Param('sellerId', ParseUUIDPipe) sellerId: string) {
+    return this.engage.help(sellerId);
+  }
+
+  @RequireSellerPermission('help.use')
+  @Post('help')
+  @HttpCode(201)
+  askHelp(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: HelpDto,
+  ) {
+    return this.engage.askHelp(sellerId, user.id, dto);
+  }
+
+  @RequireSellerPermission('kyc.write')
+  @Put('kyc')
+  submitKyc(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: KycDto,
+  ) {
+    return this.seller.submitKyc(sellerId, user.id, dto);
+  }
+
+  @RequireSellerPermission('team.write')
+  @Get('team/invitations')
+  invitations(@Param('sellerId', ParseUUIDPipe) sellerId: string) {
+    return this.members.invitations(sellerId);
+  }
+
+  @RequireSellerPermission('team.write')
+  @Post('team/invitations')
+  @HttpCode(201)
+  invite(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: InviteSellerDto,
+  ) {
+    return this.members.invite(sellerId, user.id, dto.email, dto.role);
+  }
+
+  @RequireSellerPermission('team.write')
+  @Delete('team/invitations/:invitationId')
+  revokeInvitation(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Param('invitationId', ParseUUIDPipe) invitationId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.members.revoke(sellerId, user.id, invitationId);
+  }
+
+  @RequireSellerPermission('team.write')
+  @Patch('team/members/:memberId')
+  changeMember(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: MemberRoleDto,
+  ) {
+    return this.members.changeMember(sellerId, user.id, memberId, {
+      role: dto.role,
+    });
+  }
+
+  @RequireSellerPermission('team.write')
+  @Delete('team/members/:memberId')
+  removeMember(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.members.changeMember(sellerId, user.id, memberId, {
+      remove: true,
+    });
   }
 }

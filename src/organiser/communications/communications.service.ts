@@ -5,8 +5,10 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
+import { BroadcastDelivery } from './broadcast-delivery.service';
 import { cast, writeAudit } from '../waivers/audit-log';
 import {
   BROADCAST_CHANNELS,
@@ -85,15 +87,18 @@ export function mergeMessage(
 }
 
 /**
- * Records broadcasts and their per-recipient notification_log rows. NOTHING IS SENT: there is no email, SMS or
- * WhatsApp provider in this project. Rows are written as queued (or skipped) for a delivery worker that does not exist yet.
+ * Records broadcasts and their per-recipient notification_log rows (queued or skipped). Email rows are sent by
+ * BroadcastDelivery when SMTP is configured; there is no SMS or WhatsApp provider.
  * Every query is scoped by organizer_id (service key bypasses RLS).
  */
 @Injectable()
 export class CommunicationsService {
   private readonly logger = new Logger(CommunicationsService.name);
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    @Optional() private readonly delivery?: BroadcastDelivery,
+  ) {}
 
   async preview(organizerId: string, eventId: string, dto: BroadcastDto) {
     const event = await this.requireEvent(organizerId, eventId);
@@ -106,6 +111,8 @@ export class CommunicationsService {
     return {
       channel: dto.channel,
       audience: dto.audience,
+      /** False: the broadcast is recorded and waits; nothing leaves the platform. */
+      will_send: dto.channel === 'email' && (this.delivery?.ready() ?? false),
       recipient_count: audience.deliverable.length,
       skipped_count: audience.skipped.length,
       skipped_reasons: reasons,
@@ -215,6 +222,9 @@ export class CommunicationsService {
         skipped: audience.skipped.length,
       },
     });
+    // Due now: send without making the organiser wait. Later ones are picked up by the delivery timer.
+    if (dto.channel === 'email' && Date.parse(scheduledAt) <= Date.now())
+      void this.delivery?.deliver(id);
     return this.get(organizerId, id);
   }
 

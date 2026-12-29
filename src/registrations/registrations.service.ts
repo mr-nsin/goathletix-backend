@@ -6,9 +6,11 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { isIP } from 'net';
+import { NotifyService } from '../common/mail/notify.service';
 import { SupabaseService } from '../supabase.service';
 import { isMissingColumn } from '../organiser/event-page/event-page.logic';
 import {
@@ -98,6 +100,13 @@ interface EventRow {
   platform_fee_pct?: number | string | null;
 }
 
+interface AddonLine {
+  seat: number;
+  fee_item_id: string;
+  name: string;
+  amount_inr: number;
+}
+
 type SaleCat = CategoryRow & SaleCategory & TeamTicket;
 
 interface WaiverRow extends WaiverRef {
@@ -175,7 +184,10 @@ export class RegistrationsService {
   private lastSweep = new Map<string, number>();
   private readonly warnedMissing = new Set<string>();
 
-  constructor(private readonly supabase: SupabaseService) {}
+  constructor(
+    private readonly supabase: SupabaseService,
+    @Optional() private readonly notify?: NotifyService,
+  ) {}
 
   async create(
     dto: CreateRegistrationDto,
@@ -315,6 +327,12 @@ export class RegistrationsService {
     const survey_ = surveyRows(survey, dto.survey_answers);
     if (survey_.error) problems.push(survey_.error);
     const prices: number[] = [];
+    const addonOffer = new Map(
+      (fees ?? [])
+        .filter((f) => f.kind === 'addon' && f.is_active && f.id)
+        .map((f) => [f.id as string, f]),
+    );
+    const addons: AddonLine[] = [];
 
     const tickets = dto.seats.map((seat, i) => {
       const who = `Participant ${i + 1}`;
@@ -357,6 +375,19 @@ export class RegistrationsService {
         seat.answers ?? {},
       );
       problems.push(...answers.errors.map((e) => `${who}: ${e}`));
+
+      for (const id of new Set(seat.addons ?? [])) {
+        const item = addonOffer.get(id);
+        if (!item)
+          problems.push(`${who}: that add-on is not offered for this event`);
+        else
+          addons.push({
+            seat: i,
+            fee_item_id: id,
+            name: item.name,
+            amount_inr: item.amount_inr,
+          });
+      }
 
       prices.push(price.price);
       const token = newQrToken();
@@ -443,7 +474,9 @@ export class RegistrationsService {
       discount,
       fees,
       buyerFeePct(ev),
+      addons.reduce((n, a) => n + a.amount_inr, 0),
     );
+    if (addons.length) await this.assertAddonsStored(client);
     const order = {
       ...totals,
       coupon_code: usedCoupon ? usedCoupon.code : null,
@@ -518,6 +551,7 @@ export class RegistrationsService {
       seatDiscounts: off.perSeat,
       waivers,
       tickets,
+      addons,
       ip: ctx.ip,
       desk,
     });
@@ -561,6 +595,7 @@ export class RegistrationsService {
         team_name?: string | null;
         team_size?: number | null;
       } | null)[];
+      addons: AddonLine[];
       ip?: string;
       desk?: boolean;
     },
@@ -580,6 +615,7 @@ export class RegistrationsService {
       }
 
       await this.saveEntryDetails(client, result, c.tickets);
+      await this.saveAddons(client, result, c.addons);
       await this.signWaivers(client, result, c);
 
       if (c.coupon) {
@@ -619,6 +655,8 @@ export class RegistrationsService {
 
       if (free) {
         await confirmOrder(client, this.logger, result.order_id);
+        // Not awaited: a slow mail server never slows a booking, and the service swallows its own errors.
+        void this.notify?.bookingConfirmed(result.order_id);
         return { ...result, status: 'paid', ticket_status: 'confirmed' };
       }
       // A desk entry is paid in person, so its place is held until the day ends in India, not for the online window.
@@ -650,6 +688,33 @@ export class RegistrationsService {
         'Could not complete the registration',
       );
     }
+  }
+
+  /** Add-ons cannot be sold until their table exists (supabase/pending/20261231000001). */
+  private async assertAddonsStored(client: SupabaseService['client']) {
+    const { error } = await client.from('ticket_addons').select('id').limit(0);
+    if (!error) return;
+    if (isMissingTable(error))
+      throw new UnprocessableEntityException('Add-ons are not switched on yet');
+    this.fail('add-ons', error);
+  }
+
+  private async saveAddons(
+    client: SupabaseService['client'],
+    result: RegistrationResult,
+    addons: AddonLine[],
+  ) {
+    if (addons.length === 0) return;
+    const { error } = await client.from('ticket_addons').insert(
+      addons.map((a) => ({
+        order_id: result.order_id,
+        ticket_id: result.tickets[a.seat].id,
+        fee_item_id: a.fee_item_id,
+        name_snapshot: a.name,
+        amount_inr: a.amount_inr,
+      })),
+    );
+    if (error) throw new Error(`add-ons: ${error.message}`);
   }
 
   /** The division and team of each ticket (the booking function does not take them). */
@@ -839,7 +904,7 @@ export class RegistrationsService {
   ): Promise<FeeItem[]> {
     const { data, error } = await client
       .from('event_fee_items')
-      .select('kind, name, amount_inr, is_active')
+      .select('id, kind, name, amount_inr, is_active')
       .eq('event_id', eventId)
       .eq('is_active', true);
     if (error) {
