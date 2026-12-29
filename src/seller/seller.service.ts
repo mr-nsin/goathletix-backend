@@ -14,6 +14,7 @@ import { sellerAgreement } from './seller-agreement';
 import type { ApplyDto, UpdateProfileDto } from './dto/seller.dto';
 import type { KycDto } from './dto/seller-ops.dto';
 import { slugify } from './seller.logic';
+import { cleanStorefront } from './storefront.logic';
 import {
   fail,
   isMissing,
@@ -423,6 +424,52 @@ export class SellerService {
       changes: { fields: Object.keys(patch) },
     });
     return { saved: true, banner_saved: bannerSaved };
+  }
+
+  /** The saved page layout. `supported` is false until SQL 20270105000002 has been applied. */
+  async storefront(sellerId: string) {
+    const { data, error } = await this.supabase.client
+      .from('sellers')
+      .select('slug, status, storefront')
+      .eq('id', sellerId)
+      .maybeSingle<Row>();
+    if (isMissingColumn(error)) return { supported: false, storefront: null };
+    if (error) return fail(this.logger, 'storefront', error);
+    if (!data) throw new NotFoundException('Not found');
+    return {
+      supported: true,
+      slug: data.slug,
+      live: data.status === 'active',
+      storefront: data.storefront ?? null,
+    };
+  }
+
+  async saveStorefront(sellerId: string, userId: string, sections: unknown) {
+    const storefront = sections === null ? null : cleanStorefront(sections);
+    const { data, error } = await this.supabase.client
+      .from('sellers')
+      .update({ storefront })
+      .eq('id', sellerId)
+      .select('id')
+      .maybeSingle();
+    if (isMissingColumn(error))
+      throw new ServiceUnavailableException(
+        'Saving the storefront is not switched on yet.',
+      );
+    if (error) return fail(this.logger, 'storefront save', error);
+    if (!data) throw new NotFoundException('Not found');
+    await writeSellerAudit(this.supabase, {
+      sellerId,
+      actorUserId: userId,
+      action: 'profile.update',
+      entityType: 'seller',
+      entityId: sellerId,
+      summary: storefront
+        ? 'Storefront layout changed'
+        : 'Storefront reset to the default',
+      changes: { fields: ['storefront'] },
+    });
+    return { saved: true, storefront };
   }
 }
 

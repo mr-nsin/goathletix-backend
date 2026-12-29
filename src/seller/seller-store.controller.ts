@@ -54,6 +54,7 @@ import { RequireSellerPermission } from './seller.permissions';
 import { SellerService } from './seller.service';
 import { SellerUploadsService } from './seller-uploads.service';
 import { StockDto } from './dto/stock.dto';
+import { SaveStorefrontDto } from './dto/storefront.dto';
 
 /** Everything for one store. The guard proves the caller belongs to :sellerId before any handler runs. */
 @Controller('seller/:sellerId')
@@ -100,6 +101,23 @@ export class SellerStoreController {
     @Body() dto: UpdateProfileDto,
   ) {
     return this.seller.updateProfile(sellerId, user.id, dto);
+  }
+
+  @RequireSellerPermission('profile.read')
+  @Get('storefront')
+  storefront(@Param('sellerId', ParseUUIDPipe) sellerId: string) {
+    return this.seller.storefront(sellerId);
+  }
+
+  /** The body's `sections`; checked field by field before it is saved. Null puts the default page back. */
+  @RequireSellerPermission('profile.write')
+  @Put('storefront')
+  saveStorefront(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() body: SaveStorefrontDto,
+  ) {
+    return this.seller.saveStorefront(sellerId, user.id, body.sections);
   }
 
   @RequireSellerPermission('overview.read')

@@ -68,7 +68,17 @@ export class StoreService {
       .order('updated_at', { ascending: false })
       .limit(200);
     if (error) return fail(this.logger, 'store products', error);
-    return { store, products: data ?? [] };
+    // The seller's own layout; without it (or before its SQL) the page shows the default one.
+    const layout = await this.supabase.client
+      .from('sellers')
+      .select('storefront')
+      .eq('id', String(store.id))
+      .maybeSingle<Row>();
+    return {
+      store,
+      products: data ?? [],
+      storefront: layout.error ? null : (layout.data?.storefront ?? null),
+    };
   }
 
   /** Every approved, live product of every active store: the public catalogue. */

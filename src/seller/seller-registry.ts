@@ -17,6 +17,10 @@ export const SELLER_OWNERSHIP: Record<string, SellerOwnership> = {
   'SellerStoreController.updateProfile': t(
     'SellerStoreController.updateProfile',
   ),
+  'SellerStoreController.storefront': t('SellerStoreController.storefront'),
+  'SellerStoreController.saveStorefront': t(
+    'SellerStoreController.saveStorefront',
+  ),
   'SellerStoreController.overview': t('SellerStoreController.overview'),
   'SellerStoreController.listProducts': t('SellerStoreController.listProducts'),
   'SellerStoreController.createProduct': {

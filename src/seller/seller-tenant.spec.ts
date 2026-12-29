@@ -184,6 +184,17 @@ describe('seller tenant isolation: lists and reads stay inside the seller', () =
     const update = e.queries.find(isWrite)!;
     expect(eqs(update)).toEqual([['id', SELLER]]);
   });
+  it('SellerStoreController.storefront', async () => {
+    const e = env();
+    await refused(e.seller.storefront(SELLER));
+    expectIsolated(e.queries);
+  });
+  it('SellerStoreController.saveStorefront', async () => {
+    const e = env();
+    await refused(e.seller.saveStorefront(SELLER, USER, [{ type: 'hero' }]));
+    const update = e.queries.find(isWrite)!;
+    expect(eqs(update)).toEqual([['id', SELLER]]);
+  });
   it('SellerStoreController.overview', async () => {
     const e = env();
     await e.commerce.overview(SELLER);
