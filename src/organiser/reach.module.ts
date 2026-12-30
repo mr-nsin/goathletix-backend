@@ -8,6 +8,9 @@ import {
   PublicRacePhotosController,
   RacePhotosController,
 } from './race-photos/race-photos.controller';
+import { RemindersController } from './reminders/reminders.controller';
+import { ReminderScheduler } from './reminders/reminder.scheduler';
+import { RemindersService } from './reminders/reminders.service';
 import { RacePhotosService } from './race-photos/race-photos.service';
 import {
   PublicSeriesController,
@@ -28,6 +31,7 @@ import { WebhooksService } from './webhooks/webhooks.service';
     RacePhotosController,
     PublicRacePhotosController,
     EventUpdatesController,
+    RemindersController,
   ],
   providers: [
     WebhooksService,
@@ -35,6 +39,8 @@ import { WebhooksService } from './webhooks/webhooks.service';
     SeriesService,
     RacePhotosService,
     EventUpdatesService,
+    RemindersService,
+    ReminderScheduler,
     OrganiserManagerGuard,
   ],
 })

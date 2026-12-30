@@ -1,4 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { transferredTickets } from '../common/transferred-tickets';
 import { SlidingWindowLimiter } from '../common/throttle/sliding-window';
 import { failWith, typed } from '../organiser/growth/growth.shared';
 import { SupabaseService } from '../supabase.service';
@@ -19,6 +20,7 @@ interface OrderRow {
   buyer_phone: string | null;
 }
 interface TicketRow {
+  id: string;
   ticket_number: string;
   qr_token: string;
   participants: { email: string | null; phone: string | null } | null;
@@ -76,19 +78,28 @@ export class FindTicketService {
 
     const found = await this.supabase.client
       .from('tickets')
-      .select('ticket_number, qr_token, participants(email, phone)')
+      .select('id, ticket_number, qr_token, participants(email, phone)')
       .eq('order_id', row.id)
       .order('ticket_number', { ascending: true })
       .range(0, 99);
     if (found.error) failWith(this.logger, 'look up the booking', found.error);
     const buyer = contactMatches(contact, row.buyer_email, row.buyer_phone);
+    const rows = typed<TicketRow[]>(found.data ?? []);
+    // A transferred entry opens only for its new holder, not for the person who booked it.
+    const moved = buyer
+      ? await transferredTickets(
+          this.supabase,
+          this.logger,
+          rows.map((t) => t.id),
+        )
+      : new Set<string>();
     return (
-      typed<TicketRow[]>(found.data ?? [])
+      rows
         .filter((t) => id === orderNumber || t.ticket_number === id)
         // The person who booked may open every ticket of the booking; a participant only their own.
         .filter(
           (t) =>
-            buyer ||
+            (buyer && !moved.has(t.id)) ||
             contactMatches(
               contact,
               t.participants?.email,

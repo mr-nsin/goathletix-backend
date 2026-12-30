@@ -56,5 +56,6 @@ Hand-run SQL that is NOT in `supabase/migrations/` on purpose: the Supabase GitH
 | 20270104000005_organiser_favicon.sql | organizers.favicon_url | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
 | 20270104000006_organiser_sales_end_bundles.sql | event_settings.sales_end_at, event_fee_items.bundle_items | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
 | 20270104000007_organiser_traffic.sql | event_traffic_counts and record_event_traffic() (RLS on, no policy, service_role only) | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
+| 20270107000001_event_reminders.sql | event_reminders and event_reminder_sends for reminder emails (RLS on, no policy) | Not applied |
 
 Irreversible scripts live in `../manual/` and are never listed here.

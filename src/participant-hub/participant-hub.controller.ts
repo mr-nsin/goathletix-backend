@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { PublicThrottleGuard } from '../common/throttle/public-throttle.guard';
-import { HubCodeDto, HubVerifyDto } from './participant-hub.dto';
+import { HubCodeDto, HubUpdateDto, HubVerifyDto } from './participant-hub.dto';
 import { ParticipantSelfService } from './participant-hub.service';
 
 /** Public: participant self-service by email code. Rate limited per client; the service also limits per address. */
@@ -37,6 +37,16 @@ export class ParticipantSelfServiceController {
   @Header('Cache-Control', 'no-store')
   entries(@Headers('authorization') authorization?: string) {
     return this.hub.entries(authorization);
+  }
+
+  @Post('entries/update')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  update(
+    @Body() dto: HubUpdateDto,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.hub.update(authorization, dto);
   }
 
   @Post('sign-out')

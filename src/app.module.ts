@@ -34,6 +34,7 @@ import { PlatformModule } from './organiser/platform/platform.module';
 import { DomainsModule } from './organiser/domains/domains.module';
 import { SellerModule } from './seller/seller.module';
 import { PublicHelpModule } from './public-help/public-help.module';
+import { PublicApiModule } from './public-api/public-api.module';
 import { PrivacyModule } from './privacy/privacy.module';
 import { EntryModule } from './organiser/entry/entry.module';
 import { QuestionsModule } from './organiser/questions/questions.module';
@@ -71,6 +72,7 @@ import { ParticipantSelfServiceModule } from './participant-hub/participant-hub.
     PublicFormsModule,
     PublicHelpModule,
     PrivacyModule,
+    PublicApiModule,
     QuestionsModule,
     EntryModule,
     ConfigModule.forRoot({ isGlobal: true }),

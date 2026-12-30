@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { qrPayload } from '../../registrations/registrations.logic';
 import { SupabaseService } from '../../supabase.service';
 import { MailService } from './mail.service';
 import {
@@ -85,6 +86,7 @@ export class NotifyService {
               name: t.participants?.full_name ?? who.name,
               number: t.ticket_number,
               url: `${siteUrl()}/t/${t.qr_token}`,
+              qr: qrPayload(t.qr_token),
             })),
           }),
           {
@@ -132,6 +134,8 @@ export class NotifyService {
               name,
               number: t.ticket_number,
               url: `${siteUrl()}/t/${t.qr_token}`,
+              // A cancelled or unpaid entry has no pass.
+              qr: OPEN.includes(t.status) ? qrPayload(t.qr_token) : undefined,
             },
           ],
         }),

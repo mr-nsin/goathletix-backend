@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { MailService } from '../../common/mail/mail.service';
 import { siteUrl } from '../../common/mail/templates';
+import { emailOptOuts } from '../../common/opt-outs';
 import { SupabaseService } from '../../supabase.service';
 import {
   createUnsubscribeToken,
@@ -126,7 +127,11 @@ export class BroadcastDelivery implements OnModuleInit, OnModuleDestroy {
         if (page.error) throw new Error(page.error.message);
         const rows = (page.data ?? []) as QueuedRow[];
         if (rows.length === 0) break;
-        const out = await this.optedOut(broadcast.organizer_id, rows);
+        const out = await emailOptOuts(
+          this.supabase,
+          this.logger,
+          broadcast.organizer_id,
+        );
         for (const row of rows) {
           const skip = out.has(normaliseRecipient('email', row.recipient));
           const result = skip
@@ -179,23 +184,5 @@ export class BroadcastDelivery implements OnModuleInit, OnModuleDestroy {
       unsubscribeUrl: `${siteUrl()}/unsubscribe/${token}`,
       ...(api ? { unsubscribePostUrl: `${api}/unsubscribe/${token}` } : {}),
     });
-  }
-
-  private async optedOut(organizerId: string, rows: QueuedRow[]) {
-    const { data, error } = await this.supabase.client
-      .from('message_opt_outs')
-      .select('recipient_norm')
-      .eq('organizer_id', organizerId)
-      .eq('channel', 'email')
-      .in(
-        'recipient_norm',
-        rows.map((r) => normaliseRecipient('email', r.recipient)),
-      );
-    if (error) throw new Error(error.message);
-    return new Set(
-      ((data ?? []) as { recipient_norm: string }[]).map(
-        (r) => r.recipient_norm,
-      ),
-    );
   }
 }

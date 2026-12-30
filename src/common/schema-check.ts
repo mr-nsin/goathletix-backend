@@ -37,6 +37,8 @@ export const REQUIRED_SCHEMA: ExpectedSchema = {
     organiser_form_replies: ['id', 'form_id', 'organizer_id'],
     organiser_questions: ['id', 'organizer_id', 'event_id', 'status'],
     event_updates: ['id', 'organizer_id', 'event_id', 'title', 'body'],
+    event_reminders: ['event_id', 'organizer_id', 'enabled', 'days'],
+    event_reminder_sends: ['claim_key', 'event_id', 'status', 'attempts'],
     privacy_requests: ['id', 'user_id', 'status'],
     ticket_addons: ['id', 'order_id', 'ticket_id', 'amount_inr'],
     participants: ['id', 'photo_path', 'id_proof_path'],

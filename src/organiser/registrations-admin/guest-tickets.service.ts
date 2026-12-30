@@ -190,6 +190,10 @@ export class GuestTicketsService {
         })
         .select('id')
         .single<{ id: string }>();
+      if (ins.error?.code === '23505')
+        throw new ConflictException(
+          'A name correction for this entry is already waiting for the organiser',
+        );
       if (ins.error) {
         this.logger.error(`guest name request -> ${ins.error.message}`);
         throw new InternalServerErrorException('Could not send the request');

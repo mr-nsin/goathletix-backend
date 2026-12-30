@@ -34,6 +34,14 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
     spec: 'event-updates/event-updates.spec.ts',
     test: 'EventUpdatesController.remove',
   },
+  'RemindersController.get': {
+    spec: 'reminders/reminders.spec.ts',
+    test: 'RemindersController.get',
+  },
+  'RemindersController.save': {
+    spec: 'reminders/reminders.spec.ts',
+    test: 'RemindersController.save',
+  },
   'RefundsController.quote': {
     spec: '../payments/refunds.spec.ts',
     test: 'RefundsController.quote',

@@ -1,8 +1,11 @@
+import type { Pass } from './mail.service';
+
 /** Plain-text transactional messages. Pure, so each one has a test. */
 
 export interface Message {
   subject: string;
   text: string;
+  passes?: Pass[];
 }
 
 const rupees = (n: number) => `Rs ${n.toLocaleString('en-IN')}`;
@@ -15,9 +18,10 @@ export function bookingMessage(m: {
   event: string;
   orderNumber: string;
   totalInr: number;
-  tickets: { name: string; number: string; url: string }[];
+  tickets: { name: string; number: string; url: string; qr?: string }[];
 }): Message {
   return {
+    passes: passesOf(m.tickets),
     subject: `You are registered: ${m.event}`,
     text: [
       `Hi ${m.name},`,
@@ -30,6 +34,59 @@ export function bookingMessage(m: {
         .join('\n\n'),
       'Show the QR code on your ticket at check-in.',
     ].join('\n\n'),
+  };
+}
+
+const passesOf = (
+  tickets: { name: string; number: string; qr?: string }[],
+): Pass[] =>
+  tickets.flatMap((t) =>
+    t.qr ? [{ payload: t.qr, caption: `${t.name} (${t.number})` }] : [],
+  );
+
+/** `10 Jan 2027`, from `2027-01-10` without any timezone shift. */
+const longDate = (day: string) => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-IN', {
+    dateStyle: 'medium',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(y, m - 1, d)));
+};
+
+export function reminderMessage(m: {
+  name: string;
+  event: string;
+  date: string;
+  daysUntil: number;
+  place: string;
+  reportingTime?: string | null;
+  tickets: { name: string; number: string; url: string; qr: string }[];
+}): Message {
+  const when =
+    m.daysUntil === 0
+      ? 'is today'
+      : m.daysUntil === 1
+        ? 'is tomorrow'
+        : `is in ${m.daysUntil} days`;
+  return {
+    subject: `Reminder: ${m.event} ${when}`,
+    passes: passesOf(m.tickets),
+    text: [
+      `Hi ${m.name},`,
+      `${m.event} ${when}, on ${longDate(m.date)}.`,
+      [
+        m.place ? `Venue: ${m.place}` : '',
+        m.reportingTime ? `Reporting time: ${m.reportingTime}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      m.tickets
+        .map((t) => `${t.name} (${t.number})\nTicket: ${t.url}`)
+        .join('\n\n'),
+      'Show the QR code on your ticket at check-in.',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
   };
 }
 

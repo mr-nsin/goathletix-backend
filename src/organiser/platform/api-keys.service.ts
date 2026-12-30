@@ -124,9 +124,21 @@ export class ApiKeysService {
     return row;
   }
 
+  /** Records the last use, for the keys screen. Best effort: it never fails the request. */
+  async touch(keyId: string): Promise<void> {
+    try {
+      await this.supabase.client
+        .from('organiser_api_keys')
+        .update({ last_used_at: new Date().toISOString() })
+        .eq('id', keyId);
+    } catch {
+      this.logger.warn('could not record the use of an API key');
+    }
+  }
+
   /**
    * Looks up an API key by its plaintext value. Returns null for an unknown key or one that is
-   * revoked. Not wired into any route yet; exported for the future API gateway.
+   * revoked. Used by the read-only API.
    */
   async resolveApiKey(
     plaintext: string,

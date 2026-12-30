@@ -10,6 +10,7 @@ import {
   Max,
   MaxLength,
   Min,
+  Matches,
 } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }): unknown =>
@@ -179,6 +180,7 @@ export class TransferTicketDto {
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
   @IsString()
+  @Matches(/^[^"\\]*$/)
   @Length(3, 254)
   newHolderEmail!: string;
 

@@ -18,6 +18,11 @@ import {
   lockedFields,
 } from '../../registrations/changes-window';
 import { confirmOrder } from '../../registrations/registration-lifecycle';
+import {
+  newQrToken,
+  qrPayload,
+  qrSvg,
+} from '../../registrations/registrations.logic';
 import { NotifyService } from '../../common/mail/notify.service';
 import { paidForTicket } from '../../payments/refund-math';
 import { isMissingColumn } from '../event-page/event-page.logic';
@@ -420,6 +425,10 @@ export class RegistrationsAdminService {
       })
       .select('id')
       .single<{ id: string }>();
+    if (error?.code === '23505')
+      throw new ConflictException(
+        'A name correction for this entry is already waiting for the organiser',
+      );
     if (error) this.fail('change request', error);
     return { id: data?.id };
   }
@@ -694,9 +703,17 @@ export class RegistrationsAdminService {
 
     const fromName = ticket.attendee_name ?? null;
     const now = new Date().toISOString();
+    // A new code: the link and QR the previous holder (or buyer) was sent stop working.
+    const token = newQrToken();
+    const pass = {
+      qr_token: token,
+      qr_payload: qrPayload(token),
+      qr_svg: qrSvg(qrPayload(token)),
+    };
     const update = await this.supabase.client
       .from('tickets')
       .update({
+        ...pass,
         attendee_name: dto.newHolderName,
         attendee_email: dto.newHolderEmail,
         attendee_phone: dto.newHolderPhone ?? null,
@@ -711,6 +728,7 @@ export class RegistrationsAdminService {
         const retry = await this.supabase.client
           .from('tickets')
           .update({
+            qr_token: token,
             attendee_name: dto.newHolderName,
             attendee_email: dto.newHolderEmail,
             attendee_phone: dto.newHolderPhone ?? null,
@@ -723,6 +741,7 @@ export class RegistrationsAdminService {
         this.fail('transfer ticket', update.error);
       }
     }
+    let emailed = 'skipped';
     if (ticket.participant_id) {
       const partUpd = await this.supabase.client
         .from('participants')
@@ -734,6 +753,9 @@ export class RegistrationsAdminService {
         .eq('id', ticket.participant_id);
       if (partUpd.error)
         this.logger.warn(`transfer participant -> ${partUpd.error.message}`);
+      // Only once the record holds the new address, or the new pass would go to the old one.
+      else if (this.notify)
+        emailed = await this.notify.resendTicket(organizerId, ticket.id);
     }
 
     await writeAudit(this.supabase, {
@@ -755,6 +777,7 @@ export class RegistrationsAdminService {
       ticketId: ticket.id,
       newHolderName: dto.newHolderName,
       newHolderEmail: dto.newHolderEmail,
+      emailed,
     };
   }
 

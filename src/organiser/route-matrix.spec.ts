@@ -21,13 +21,14 @@ const isOrganiserRoute = (r: MatrixRoute) =>
 const organiserRoutes = routes.filter(isOrganiserRoute);
 const otherRoutes = routes.filter((r) => !isOrganiserRoute(r));
 
-type Kind = 'public' | 'user' | 'staff' | 'internal' | 'seller';
+type Kind = 'public' | 'user' | 'staff' | 'internal' | 'seller' | 'apikey';
 const KIND_GUARD: Record<Kind, string | null> = {
   public: null,
   user: 'SupabaseAuthGuard',
   staff: 'PlatformStaffGuard',
   internal: 'InternalKeyGuard',
   seller: 'SellerManagerGuard',
+  apikey: 'ApiKeyGuard',
 };
 
 /**
@@ -57,6 +58,14 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
   'GuestActivityController.submit': {
     kind: 'public',
     why: 'ticket QR token proves possession; rate limited; one live activity per ticket',
+  },
+  'PublicApiController.events': {
+    kind: 'apikey',
+    why: 'read only; the organiser comes from the hashed API key; public-api.spec.ts',
+  },
+  'PublicApiController.registrations': {
+    kind: 'apikey',
+    why: 'read only; the event must belong to the key organiser; minimal fields; public-api.spec.ts',
   },
   'AppController.getHello': { kind: 'public', why: 'static greeting' },
   'MeController.getMe': { kind: 'user', why: 'the caller own profile' },
@@ -94,6 +103,10 @@ const OTHER: Record<string, { kind: Kind; why: string }> = {
   'ParticipantSelfServiceController.entries': {
     kind: 'public',
     why: 'session token from the code proves the address; rate limited',
+  },
+  'ParticipantSelfServiceController.update': {
+    kind: 'public',
+    why: 'session token from the code; only entries whose booking used that address; rate limited',
   },
   'ParticipantSelfServiceController.signOut': {
     kind: 'public',

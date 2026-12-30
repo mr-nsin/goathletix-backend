@@ -21,15 +21,22 @@ import { ID_PROOF_REF } from '../../uploads/id-proof';
 const PHONE = /^[+\d][\d\s-]{8,16}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** No quoted local parts: a quote or backslash in an address breaks filters built from it. */
+const PLAIN_ADDRESS = /^[^"\\]*$/;
+
 export class BuyerDto {
   @IsString() @Length(2, 100) name!: string;
-  @IsEmail() @Length(5, 160) email!: string;
+  @IsEmail() @Matches(PLAIN_ADDRESS) @Length(5, 160) email!: string;
   @Matches(PHONE, { message: 'phone must be a mobile number' }) phone!: string;
 }
 
 export class ParticipantDto {
   @IsString() @Length(2, 100) full_name!: string;
-  @IsOptional() @IsEmail() @Length(5, 160) email?: string;
+  @IsOptional()
+  @IsEmail()
+  @Matches(PLAIN_ADDRESS)
+  @Length(5, 160)
+  email?: string;
   @IsOptional()
   @Matches(PHONE, { message: 'phone must be a mobile number' })
   phone?: string;

@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { transferredTickets } from '../../common/transferred-tickets';
 import { lockedFields } from '../../registrations/changes-window';
 import { qrPayload } from '../../registrations/registrations.logic';
 import { SupabaseService } from '../../supabase.service';
@@ -12,7 +13,7 @@ const OPEN_TICKET = ['reserved', 'confirmed', 'checked_in'];
 const LIVE_EVENT_STATUSES_BLOCKING = ['cancelled', 'postponed', 'paused'];
 
 const TICKET_COLUMNS =
-  'id, event_id, order_id, category_id, status, price_inr, discount_inr, fee_inr, qr_token, bib_number, attendee_name, checked_in_at, created_at, event:events(*), category:event_categories(id, label, price_inr)';
+  'id, event_id, order_id, category_id, status, price_inr, discount_inr, fee_inr, qr_token, attendee_user_id, bib_number, attendee_name, checked_in_at, created_at, event:events(*), category:event_categories(id, label, price_inr)';
 
 interface EventRow {
   id: string;
@@ -30,6 +31,7 @@ interface EventRow {
 
 interface TicketRow {
   id: string;
+  attendee_user_id?: string | null;
   event_id: string;
   order_id: string;
   category_id: string;
@@ -121,7 +123,8 @@ export class HolderTicketsService {
       .limit(100);
     if (error) this.fail('list', error);
     const rows = (data ?? []) as unknown as TicketRow[];
-    return { data: rows.map((t) => this.shape(t)) };
+    const moved = await this.handedOn(userId, rows);
+    return { data: rows.map((t) => this.shape(t, moved.has(t.id))) };
   }
 
   async detail(userId: string, ticketId: string) {
@@ -142,12 +145,13 @@ export class HolderTicketsService {
       this.certificates(ticket),
       this.ticketDesign(ticket),
     ]);
+    const moved = (await this.handedOn(userId, [ticket])).has(ticket.id);
     return {
-      ...this.shape(ticket),
+      ...this.shape(ticket, moved),
       ticket_types: types,
       policy,
       requests,
-      certificates,
+      certificates: moved ? [] : certificates,
       ticket_design: design,
     };
   }
@@ -167,7 +171,16 @@ export class HolderTicketsService {
     };
   }
 
-  private shape(t: TicketRow) {
+  /** Entries this account booked that now belong to someone else: it keeps the record, not the pass. */
+  private handedOn(userId: string, rows: TicketRow[]) {
+    return transferredTickets(
+      this.supabase,
+      new Logger(HolderTicketsService.name),
+      rows.filter((t) => t.attendee_user_id !== userId).map((t) => t.id),
+    );
+  }
+
+  private shape(t: TicketRow, moved = false) {
     return {
       id: t.id,
       status: t.status,
@@ -186,7 +199,8 @@ export class HolderTicketsService {
           }
         : null,
       /** What the QR code encodes. Show it as a QR image; it is only useful while the ticket is open. */
-      qr_payload: OPEN_TICKET.includes(t.status) ? qrPayload(t.qr_token) : null,
+      qr_payload:
+        !moved && OPEN_TICKET.includes(t.status) ? qrPayload(t.qr_token) : null,
       event: shapeEvent(t.event),
     };
   }
