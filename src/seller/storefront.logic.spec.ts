@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { cleanStorefront } from './storefront.logic';
+import { cleanStorefront, publishedOf } from './storefront.logic';
 
 describe('cleanStorefront', () => {
   it('keeps known blocks and fields only', () => {
@@ -30,7 +30,7 @@ describe('cleanStorefront', () => {
     [[{ type: 'hero', image: 'javascript:alert(1)' }]],
     [[{ type: 'hero', video: 'http://example.com/a.mp4' }]],
     [[{ type: 'hero', headline: 'x'.repeat(81) }]],
-    [Array.from({ length: 13 }, () => ({ type: 'tiles' }))],
+    [Array.from({ length: 17 }, () => ({ type: 'tiles' }))],
   ])('refuses %j', (input) => {
     expect(() => cleanStorefront(input)).toThrow(BadRequestException);
   });
@@ -43,5 +43,67 @@ describe('category tiles', () => {
         { type: 'tiles', tiles: [{ category: 'shoes', label: 'Run' }, {}] },
       ]).sections[0].tiles,
     ).toEqual([{ category: 'shoes', label: 'Run' }]);
+  });
+});
+
+describe('the design', () => {
+  const blocks = [{ type: 'hero' }];
+  it('keeps known choices and hex colours only', () => {
+    expect(
+      cleanStorefront(blocks, {
+        theme: 'track',
+        font: 'comic',
+        primary: '#AA0011',
+        css: 'body{display:none}',
+      }).design,
+    ).toEqual({ theme: 'track', primary: '#aa0011' });
+  });
+  it.each(['red', '#fff', 'url(javascript:1)', '#12345g'])(
+    'refuses the colour %s',
+    (primary) => {
+      expect(() => cleanStorefront(blocks, { primary })).toThrow(
+        BadRequestException,
+      );
+    },
+  );
+  it('keeps the new blocks, their choices, and drops empty entries', () => {
+    expect(
+      cleanStorefront([
+        {
+          type: 'faq',
+          bg: 'soft',
+          align: 'sideways',
+          hidden: true,
+          items: [{ q: 'Q', a: 'A' }, { q: 'No answer' }],
+        },
+        {
+          type: 'features',
+          layout: 'list',
+          items: [{ title: 'Fast', icon: 'x' }],
+        },
+        { type: 'gallery', items: [{ caption: 'no picture' }] },
+      ]).sections,
+    ).toEqual([
+      { type: 'faq', bg: 'soft', hidden: true, items: [{ q: 'Q', a: 'A' }] },
+      { type: 'features', layout: 'list', items: [{ title: 'Fast' }] },
+      { type: 'gallery', items: [] },
+    ]);
+  });
+  it.each([
+    { type: 'banner', link: 'javascript:alert(1)' },
+    { type: 'image', image: 'http://example.com/a.png' },
+    { type: 'gallery', items: [{ image: 'data:text/html,x' }] },
+    { type: 'toString' },
+  ])('refuses %j', (block) => {
+    expect(() => cleanStorefront([block])).toThrow(BadRequestException);
+  });
+});
+
+describe('publishedOf', () => {
+  it('never returns the draft', () => {
+    const page = { sections: [{ type: 'hero' }] };
+    expect(publishedOf({ ...page, draft: page })).toEqual(page);
+    expect(publishedOf({ draft: page })).toBeNull();
+    expect(publishedOf(null)).toBeNull();
   });
 });

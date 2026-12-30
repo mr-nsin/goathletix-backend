@@ -97,6 +97,11 @@ describe('seller tenant isolation: ids owned by another seller', () => {
     await refused(e.products.archive(SELLER, USER, FOREIGN_PRODUCT));
     expectIsolated(e.queries);
   });
+  it('SellerStoreController.restoreProduct', async () => {
+    const e = env();
+    await refused(e.products.restore(SELLER, USER, FOREIGN_PRODUCT));
+    expectIsolated(e.queries);
+  });
   it('SellerStoreController.listVariants', async () => {
     const e = env();
     await refused(e.products.variants(SELLER, FOREIGN_PRODUCT));
@@ -238,6 +243,10 @@ describe('seller tenant isolation: orders, coupons, questions and team', () => {
   const refusals: [string, (e: ReturnType<typeof env>) => Promise<unknown>][] =
     [
       ['SellerStoreController.order', (e) => e.fulfilment.get(SELLER, FOREIGN)],
+      [
+        'SellerStoreController.cancelOrder',
+        (e) => e.fulfilment.cancel(SELLER, USER, FOREIGN, 'No stock'),
+      ],
       [
         'SellerStoreController.advanceOrder',
         (e) =>

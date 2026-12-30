@@ -117,6 +117,26 @@ export class RefundsController {
     return this.refunds.refundCancelledEvent(organizerId, eventId, user.id);
   }
 
+  /** An add-on or upgrade bought after registration, once its entry is cancelled. */
+  @RequirePermission('payments.mark')
+  @Post('extras/:orderId/refund')
+  @HttpCode(200)
+  sendExtra(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: SendRefundDto,
+  ) {
+    return this.refunds.sendExtra(
+      organizerId,
+      eventId,
+      orderId,
+      user.id,
+      dto.amountInr,
+    );
+  }
+
   @RequirePermission('payments.mark')
   @Post('cancellations/:cancellationId/refund')
   @HttpCode(200)

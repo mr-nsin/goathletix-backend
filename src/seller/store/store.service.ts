@@ -16,6 +16,7 @@ import {
   UUID_RE,
 } from '../seller.shared';
 import { SellerMailService } from '../seller-mail.service';
+import { publishedOf } from '../storefront.logic';
 import type { ShopQueryDto } from '../dto/seller-ops.dto';
 
 type Row = Record<string, unknown>;
@@ -77,7 +78,8 @@ export class StoreService {
     return {
       store,
       products: data ?? [],
-      storefront: layout.error ? null : (layout.data?.storefront ?? null),
+      // Never the draft.
+      storefront: layout.error ? null : publishedOf(layout.data?.storefront),
     };
   }
 

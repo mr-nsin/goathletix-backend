@@ -193,7 +193,7 @@ export function computeSales(input: SalesInput): SalesReport {
     if (!l) {
       l = {
         category_id: id,
-        label: id ? (input.labels[id] ?? 'Ticket type') : 'Not on a ticket',
+        label: id ? (input.labels[id] ?? 'Ticket type') : 'Add-ons and upgrades bought later',
         tickets: 0,
         refunds_inr: 0,
         ...ZERO,

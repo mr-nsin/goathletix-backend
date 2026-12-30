@@ -89,6 +89,13 @@ export class RefundsService {
       suggested_pct: suggestion?.pct ?? null,
       paid_online: payment !== null,
       can_refund_online: payment !== null && razorpayKeys() !== null,
+      /** Add-ons and upgrades bought later: each has its own payment, refunded on its own. */
+      extras: (await this.paidExtras(eventId, ticket.id)).map((x) => ({
+        order_id: x.order_id,
+        label: x.label,
+        paid_inr: x.paid_inr,
+        refunded_inr: x.refunded_inr,
+      })),
     };
   }
 
@@ -216,12 +223,198 @@ export class RefundsService {
     return { id: c.id, amount_inr: amount, status: state };
   }
 
+  /** Sends back a later purchase, after its entry is cancelled. The amount is capped at what that payment took. */
+  async sendExtra(
+    organizerId: string,
+    eventId: string,
+    orderId: string,
+    actorId: string,
+    amountInr?: number,
+  ) {
+    if (!razorpayKeys()) throw new ServiceUnavailableException(PAYMENTS_OFF);
+    const found = (await this.paidExtras(eventId)).find(
+      (x) => x.order_id === orderId,
+    );
+    if (!found) throw new NotFoundException('Purchase not found');
+    const ticket = await this.ownedTicket(
+      organizerId,
+      eventId,
+      found.ticket_id,
+    );
+    const entry = await this.supabase.client
+      .from('tickets')
+      .select('status')
+      .eq('id', ticket.id)
+      .maybeSingle<{ status: string }>();
+    if (entry.error) failWith(this.logger, 'load the entry', entry.error);
+    if (entry.data?.status !== 'cancelled')
+      throw new ConflictException('Cancel the entry before refunding it');
+    const left = found.paid_inr - found.refunded_inr;
+    const amount = amountInr ?? left;
+    if (left < 1)
+      throw new ConflictException('This refund has already been settled');
+    if (!Number.isInteger(amount) || amount < 1 || amount > left)
+      throw new BadRequestException(
+        'Refund cannot be more than the amount paid',
+      );
+
+    const client = this.supabase.client;
+    const claim = `pending:extra:${orderId}`;
+    const claimed = await client.from('refunds').insert({
+      payment_id: found.payment.id,
+      amount_inr: amount,
+      provider_refund_id: claim,
+      status: 'pending',
+      reason: 'Entry cancelled',
+    });
+    if (claimed.error) {
+      if (claimed.error.code === '23505')
+        throw new ConflictException('This refund is already being sent');
+      failWith(this.logger, 'save the refund', claimed.error);
+    }
+    let refund: Awaited<ReturnType<RazorpayClient['refund']>>;
+    try {
+      refund = await this.razorpay.refund(
+        found.payment.provider_payment_id,
+        amount * 100,
+        { claim },
+        `${claim}:${found.refunded_inr}:${amount}`,
+      );
+    } catch (err) {
+      this.logger.error(`refund of purchase ${orderId}: ${String(err)}`);
+      if (err instanceof RazorpayError && err.definite) {
+        await client.from('refunds').delete().eq('provider_refund_id', claim);
+        throw new ConflictException(
+          `The payment service refused the refund: ${err.message}`,
+        );
+      }
+      throw new InternalServerErrorException(
+        'We could not confirm the refund. Check the payment dashboard before trying again',
+      );
+    }
+    const state = refund.status === 'processed' ? 'processed' : 'pending';
+    const saved = await client
+      .from('refunds')
+      .update({ provider_refund_id: refund.id, status: state })
+      .eq('provider_refund_id', claim);
+    if (saved.error) this.logger.error(`refund id: ${saved.error.message}`);
+    await this.payments.markRefunded(found.payment.id, orderId);
+    await writeAudit(this.supabase, this.logger, {
+      organizerId,
+      eventId,
+      actorUserId: actorId,
+      action: 'registration.refund',
+      entityType: 'ticket',
+      entityId: ticket.id,
+      summary: 'Refund of an add-on or upgrade sent to the buyer',
+      changes: { amountInr: amount },
+    });
+    await this.notify.refund(orderId, amount);
+    return { order_id: orderId, amount_inr: amount, status: state };
+  }
+
+  /** Delivered later purchases with what each payment can still give back. Empty without the table. */
+  private async paidExtras(eventId: string, ticketId?: string) {
+    const client = this.supabase.client;
+    let query = client
+      .from('order_extras')
+      .select('order_id, ticket_id, label')
+      .eq('event_id', eventId)
+      .eq('status', 'applied');
+    if (ticketId) query = query.eq('ticket_id', ticketId);
+    const { data, error } = await query.limit(MAX_EVENT_ENTRIES);
+    if (error) {
+      if (isMissing(error)) return [];
+      failWith(this.logger, 'load the later purchases', error);
+    }
+    const out: {
+      order_id: string;
+      ticket_id: string;
+      label: string;
+      paid_inr: number;
+      refunded_inr: number;
+      payment: { id: string; provider_payment_id: string };
+    }[] = [];
+    for (const row of (data ?? []) as {
+      order_id: string;
+      ticket_id: string;
+      label: string;
+    }[]) {
+      const [order, payments] = await Promise.all([
+        client
+          .from('orders')
+          .select('fee_inr')
+          .eq('id', row.order_id)
+          .maybeSingle<{ fee_inr: number | null }>(),
+        client
+          .from('payments')
+          .select('id, provider_payment_id, amount_inr')
+          .eq('order_id', row.order_id)
+          .eq('provider', 'razorpay')
+          .in('status', ['captured', 'partially_refunded', 'refunded'])
+          .limit(1),
+      ]);
+      if (order.error) failWith(this.logger, 'load the order', order.error);
+      if (payments.error)
+        failWith(this.logger, 'load the payment', payments.error);
+      const payment = (
+        (payments.data ?? []) as {
+          id: string;
+          provider_payment_id: string;
+          amount_inr: number;
+        }[]
+      )[0];
+      if (!payment) continue;
+      const sent = await client
+        .from('refunds')
+        .select('amount_inr')
+        .eq('payment_id', payment.id)
+        .neq('status', 'failed');
+      if (sent.error) failWith(this.logger, 'load refunds', sent.error);
+      out.push({
+        ...row,
+        payment,
+        // The platform fee is not the organiser's to return, as for a ticket.
+        paid_inr: payment.amount_inr - (order.data?.fee_inr ?? 0),
+        refunded_inr: ((sent.data ?? []) as { amount_inr: number }[]).reduce(
+          (n, r) => n + r.amount_inr,
+          0,
+        ),
+      });
+    }
+    return out;
+  }
+
+  /** Later purchases on cancelled entries that have had no refund yet. */
+  private async extrasDue(eventId: string) {
+    const extras = await this.paidExtras(eventId);
+    if (!extras.length) return [];
+    const cancelled = await this.supabase.client
+      .from('tickets')
+      .select('id')
+      .eq('event_id', eventId)
+      .eq('status', 'cancelled')
+      .limit(MAX_EVENT_ENTRIES);
+    if (cancelled.error)
+      failWith(this.logger, 'load the entries', cancelled.error);
+    const ids = new Set(
+      ((cancelled.data ?? []) as { id: string }[]).map((t) => t.id),
+    );
+    return extras.filter(
+      (x) => ids.has(x.ticket_id) && x.refunded_inr === 0 && x.paid_inr > 0,
+    );
+  }
+
   /** What "refund everyone" would do for a cancelled event. Nothing is changed. */
   async eventRefundPreview(organizerId: string, eventId: string) {
     const due = await this.dueForEvent(organizerId, eventId);
+    // Later purchases on entries already cancelled; the rest join once their entry is cancelled.
+    const later = await this.extrasDue(eventId);
     return {
-      entries: due.online.length,
-      amount_inr: due.online.reduce((n, e) => n + e.amount_inr, 0),
+      entries: due.online.length + later.length,
+      amount_inr:
+        due.online.reduce((n, e) => n + e.amount_inr, 0) +
+        later.reduce((n, e) => n + e.paid_inr, 0),
       by_hand: due.byHand,
       can_refund_online: razorpayKeys() !== null,
     };
@@ -274,11 +467,32 @@ export class RefundsService {
         });
       }
     }
+    // Then the later purchases of the entries now cancelled, within the same batch size.
+    const later = await this.extrasDue(eventId);
+    const room = Math.max(
+      REFUND_BATCH - Math.min(due.online.length, REFUND_BATCH),
+      0,
+    );
+    for (const x of later.slice(0, room)) {
+      try {
+        await this.sendExtra(organizerId, eventId, x.order_id, actorId);
+        sent += 1;
+        amount += x.paid_inr;
+      } catch (err) {
+        failed.push({
+          ticket_id: x.ticket_id,
+          message: err instanceof Error ? err.message : 'Could not refund',
+        });
+      }
+    }
     return {
       sent,
       amount_inr: amount,
       failed,
-      remaining: Math.max(due.online.length - REFUND_BATCH, 0) + failed.length,
+      remaining:
+        Math.max(due.online.length - REFUND_BATCH, 0) +
+        Math.max(later.length - room, 0) +
+        failed.length,
       by_hand: due.byHand,
     };
   }

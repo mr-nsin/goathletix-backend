@@ -32,23 +32,24 @@ real database or looked at in a browser. **Partly** and **Not built** say what i
 | 7 | Store | Photo, logo and banner upload | Built | `POST seller/:sellerId/uploads?kind=`; bucket `event-media`; pasting a link still works |
 | 8 | Store | Public store page and product page | Built | approved stores and products only; shows ships-from, and published reviews with the store's reply |
 | 9 | Store | Shop-wide catalogue with search and filters | Built | `/shop`, `GET shop/products`; linked from the header Shop menu, cart panel, phone menu, footer, home gear rail and sitemap |
-| 10 | Catalogue | Create, edit, archive, filter, search, CSV | Built | |
-| 11 | Catalogue | Variants, SKU, stock, low-stock limit | Built | |
+| 10 | Catalogue | Create, edit, archive, filter, search, CSV | Built | an archived product can be restored as a draft; "running low" filter |
+| 11 | Catalogue | Variants, SKU, stock, low-stock limit | Built | SKU, size, colour, own price and MRP editable after adding |
 | 12 | Catalogue | Price, MRP, GST rate, HSN, weight | Built | |
 | 13 | Catalogue | Sport tags and age groups | Built | discipline-level tags not built |
-| 14 | Catalogue | Bulk import | Built | CSV on the Products page, up to 100 drafts; no variants in the file |
+| 14 | Catalogue | Bulk import | Built | CSV on the Products page, up to 100 drafts; `sizes` and `colour` columns make the variants |
 | 15 | Moderation | Submit for review and history | Built | |
 | 16 | Moderation | Approve stores and products | Partly | staff API and `/staff/marketplace` exist; the owner wants this in the admin portal (see below) |
 | 17 | Orders | Order list | Built, dormant | nothing creates orders |
 | 18 | Orders | Checkout and payment | Not built | needs a provider and owner decisions |
+| 18b | Orders | Stock reservation for checkout | Built, dormant, needs SQL 20270110000001 | place holds stock, shipping consumes it, cancel and expiry (15 min) release it, returns do not restock; safe to repeat. No route until checkout exists |
 | 19 | Orders | Order detail, accept, pack, ship, deliver | Built, dormant | |
-| 20 | Orders | Cancel an order | Not built | needs refunds |
+| 20 | Orders | Cancel an order | Built, dormant, needs SQL 20270109000001 | before shipping only; releases held stock; the refund is recorded as due and nothing sends it |
 | 21 | Shipping | Manual courier and tracking number | Built, dormant | |
 | 22 | Shipping | Courier aggregator, labels, live tracking | Not built | needs a provider |
 | 23 | Returns | List | Built, dormant | |
 | 24 | Returns | Approve, reject, mark received | Built, dormant | |
 | 25 | Returns | Refund the shopper | Not built | needs a provider |
-| 26 | Coupons | Create, edit, switch off | Built, dormant | applies only once checkout exists |
+| 26 | Coupons | Create, edit, switch off | Built, dormant | limits and dates editable on screen (code and discount are fixed); applies only once checkout exists |
 | 27 | Reviews | List | Built | |
 | 28 | Reviews | Public reply | Built | |
 | 29 | Questions | Shopper asks, store answers | Built | |
@@ -63,7 +64,10 @@ real database or looked at in a browser. **Partly** and **Not built** say what i
 | 38 | Help | Ask the GoAthletix team, see replies | Built | |
 | 39 | Audit | Who changed what | Built | |
 | 40 | Settings | Store settings | Built | |
-| 41 | UI | Same shell and parts as the organiser dashboard | Built | not rendered in a browser for this change |
+| 42 | Store | Design the store page | Built | 6 themes, 8 colour sets or own colours, 4 font sets, header, corner, spacing, button, card, background and motion choices; 14 block types with layout, tint, alignment, hide, duplicate; undo/redo, draft and publish, laptop and phone preview in light and dark. Server keeps known choices, hex colours and https links only; the draft is never public |
+| 43 | Onboarding | Going-live checklist | Built | on Overview and `/become/seller` while the store is not active |
+| 44 | UI | Store page loading, error and not-found states | Built | |
+| 41 | UI | Same shell and parts as the organiser dashboard | Built | on 2026-12-30 seller and store pages had no sideways scroll at 375, 768 and 1440 (sample data, headless Edge) |
 
 ## Owner rule: KYC first, approval from the admin portal
 
@@ -107,3 +111,10 @@ A seller is onboarded only after KYC is done, and is approved from the admin por
 2. GST: confirm TCS and s.194-O TDS rates with a CA before any payout.
 3. Seller agreement and prohibited-items policy text.
 4. Is GSTIN mandatory for every seller, or may small unregistered sellers list?
+
+## 2026-12-30
+
+- Needs SQL `supabase/pending/20270109000001_seller_order_cancel.sql` for order cancel. The store design needs no new SQL (it lives in `sellers.storefront`, SQL 20270105000002, applied).
+- Stock reservation built (SQL `20270110000001`, run after `20270109000001`). Checkout calls `StockReservationService.place(userId, { key, items, address })`, then `confirm(orderId)` from the payment webhook; `cancelled` from confirm means refund the money. The database refuses to accept or ship an order that still awaits payment. Shipping charge, tax and coupons are 0 at placement. Before launch: hide unpaid holds from the seller's order list and sales totals (they show today), and add a route with rate limits.
+- Low-stock email is not built: without checkout, stock changes only by the seller's own edit. The header bell shows low stock.
+- Not tried: signed in against the real database, saving or publishing a design on a live store, uploads.

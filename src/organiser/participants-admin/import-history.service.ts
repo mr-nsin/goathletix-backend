@@ -122,6 +122,8 @@ export class ImportHistoryService {
       else cancelled += 1;
     }
 
+    await this.dropImportedMoney(tickets.map((t) => t.id));
+
     // Marked as undone only when nothing is left, so a failed entry can be tried again.
     if (!failed) {
       const { error } = await this.supabase.client
@@ -146,6 +148,45 @@ export class ImportHistoryService {
       changes: { cancelled, kept, failed },
     });
     return { cancelled, keptCheckedIn: kept, failed };
+  }
+
+  /**
+   * An upload records money taken outside the site on its own orders. Once none of an order's entries is left, the order
+   * stops counting as collected. An order with an online payment is never touched.
+   */
+  private async dropImportedMoney(ticketIds: string[]) {
+    const client = this.supabase.client;
+    const orderIds = new Set<string>();
+    for (let i = 0; i < ticketIds.length; i += 100) {
+      const { data, error } = await client
+        .from('tickets')
+        .select('order_id')
+        .in('id', ticketIds.slice(i, i + 100));
+      if (error) this.fail('upload orders', error);
+      for (const r of (data ?? []) as { order_id: string | null }[])
+        if (r.order_id) orderIds.add(r.order_id);
+    }
+    for (const orderId of orderIds) {
+      const [open, payments] = await Promise.all([
+        client
+          .from('tickets')
+          .select('id')
+          .eq('order_id', orderId)
+          .in('status', ['reserved', 'confirmed', 'checked_in', 'no_show'])
+          .limit(1),
+        client.from('payments').select('id').eq('order_id', orderId).limit(1),
+      ]);
+      if (open.error) this.fail('upload entries', open.error);
+      if (payments.error && !missing(payments.error))
+        this.fail('upload payments', payments.error);
+      if (open.data?.length || payments.data?.length) continue;
+      const { error } = await client
+        .from('orders')
+        .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
+        .eq('id', orderId)
+        .in('status', ['paid', 'pending_payment']);
+      if (error) this.fail('upload money', error);
+    }
   }
 
   /** Share of the optional contact and profile fields that are filled, over entries that are not cancelled. */

@@ -14,7 +14,11 @@ import { sellerAgreement } from './seller-agreement';
 import type { ApplyDto, UpdateProfileDto } from './dto/seller.dto';
 import type { KycDto } from './dto/seller-ops.dto';
 import { slugify } from './seller.logic';
-import { cleanStorefront } from './storefront.logic';
+import {
+  cleanStorefront,
+  publishedOf,
+  type SavedStorefront,
+} from './storefront.logic';
 import {
   fail,
   isMissing,
@@ -426,36 +430,64 @@ export class SellerService {
     return { saved: true, banner_saved: bannerSaved };
   }
 
-  /** The saved page layout. `supported` is false until SQL 20270105000002 has been applied. */
+  /** The published page and the draft. `supported` is false until SQL 20270105000002 has been applied. */
   async storefront(sellerId: string) {
     const { data, error } = await this.supabase.client
       .from('sellers')
       .select('slug, status, storefront')
       .eq('id', sellerId)
       .maybeSingle<Row>();
-    if (isMissingColumn(error)) return { supported: false, storefront: null };
+    if (isMissingColumn(error))
+      return { supported: false, storefront: null, draft: null };
     if (error) return fail(this.logger, 'storefront', error);
     if (!data) throw new NotFoundException('Not found');
+    const saved = data.storefront as SavedStorefront | null | undefined;
     return {
       supported: true,
       slug: data.slug,
       live: data.status === 'active',
-      storefront: data.storefront ?? null,
+      storefront: publishedOf(saved),
+      draft: saved?.draft ?? null,
     };
   }
 
-  async saveStorefront(sellerId: string, userId: string, sections: unknown) {
-    const storefront = sections === null ? null : cleanStorefront(sections);
+  /**
+   * Publishing replaces the page and drops the draft. A draft is kept beside the published page and never shown to
+   * shoppers. Null `sections` removes the draft, or restores the default page.
+   */
+  async saveStorefront(
+    sellerId: string,
+    userId: string,
+    sections: unknown,
+    design?: unknown,
+    draft?: unknown,
+  ) {
+    const page = sections === null ? null : cleanStorefront(sections, design);
+    const off = () =>
+      new ServiceUnavailableException(
+        'Saving the storefront is not switched on yet.',
+      );
+    let storefront: SavedStorefront | null = page;
+    if (draft === true) {
+      const current = await this.supabase.client
+        .from('sellers')
+        .select('storefront')
+        .eq('id', sellerId)
+        .maybeSingle<Row>();
+      if (isMissingColumn(current.error)) throw off();
+      if (current.error)
+        return fail(this.logger, 'storefront draft', current.error);
+      if (!current.data) throw new NotFoundException('Not found');
+      const live = publishedOf(current.data.storefront);
+      storefront = page ? { ...(live ?? {}), draft: page } : (live ?? null);
+    }
     const { data, error } = await this.supabase.client
       .from('sellers')
       .update({ storefront })
       .eq('id', sellerId)
       .select('id')
       .maybeSingle();
-    if (isMissingColumn(error))
-      throw new ServiceUnavailableException(
-        'Saving the storefront is not switched on yet.',
-      );
+    if (isMissingColumn(error)) throw off();
     if (error) return fail(this.logger, 'storefront save', error);
     if (!data) throw new NotFoundException('Not found');
     await writeSellerAudit(this.supabase, {
@@ -464,12 +496,17 @@ export class SellerService {
       action: 'profile.update',
       entityType: 'seller',
       entityId: sellerId,
-      summary: storefront
-        ? 'Storefront layout changed'
-        : 'Storefront reset to the default',
+      summary:
+        draft === true
+          ? page
+            ? 'Store page draft saved'
+            : 'Store page draft discarded'
+          : page
+            ? 'Store page published'
+            : 'Store page reset to the default',
       changes: { fields: ['storefront'] },
     });
-    return { saved: true, storefront };
+    return { saved: true, storefront: page };
   }
 }
 

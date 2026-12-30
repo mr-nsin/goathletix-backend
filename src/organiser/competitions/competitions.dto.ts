@@ -1,6 +1,8 @@
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayNotEmpty,
+  IsBoolean,
   IsArray,
   IsEmail,
   IsIn,
@@ -54,6 +56,19 @@ export class UpdateResultDto {
   @ValidateIf((_, v) => v !== undefined)
   @IsIn(RESULT_STATUSES)
   status?: ResultStatus;
+}
+
+export class ResultVerificationDto {
+  @IsBoolean() on!: boolean;
+}
+
+export class VerifyResultsDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(500)
+  @IsUUID('all', { each: true })
+  ids!: string[];
+  @IsBoolean() verified!: boolean;
 }
 
 export class UpdateTeamMemberDto {

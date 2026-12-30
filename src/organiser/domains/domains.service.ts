@@ -8,6 +8,8 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { verificationOn } from '../competitions/verification';
+import { storedPage } from '../public-page/public-page.logic';
 import { randomBytes } from 'crypto';
 import { SlidingWindowLimiter } from '../../common/throttle/sliding-window';
 import { SupabaseService } from '../../supabase.service';
@@ -504,8 +506,12 @@ export class DomainsService {
       (e.end_date ?? e.start_date).slice(0, 10) >= today;
     const look = await this.organiserLook(org.data.id);
     const profile = await this.organiserProfile(org.data.id);
+    const page = await this.publishedPage(org.data.id);
+    const past = rows.filter((e) => !upcoming(e)).slice(0, 48);
     return {
       ...profile,
+      page,
+      resultEvents: page ? await this.withResults(past) : [],
       name: org.data.name,
       slug: org.data.slug,
       logoUrl: org.data.logo_url,
@@ -514,8 +520,40 @@ export class DomainsService {
       brandColor: look.brandColor,
       theme: look.theme,
       events: rows.filter(upcoming).reverse().slice(0, 100),
-      past: rows.filter((e) => !upcoming(e)).slice(0, 48),
+      past,
     };
+  }
+
+  /** The organiser's published page design. Without the table (SQL not applied) the standard page shows. */
+  private async publishedPage(organizerId: string) {
+    const { data, error } = await this.supabase.client
+      .from('organiser_pages')
+      .select('published')
+      .eq('organizer_id', organizerId)
+      .maybeSingle<{ published: unknown }>();
+    return error ? null : storedPage(data?.published);
+  }
+
+  /** Past events that have finish results anyone may see. */
+  private async withResults(events: PublicEventRow[]) {
+    const out: { id: string; event_name: string }[] = [];
+    for (const e of events.slice(0, 12)) {
+      let only: boolean;
+      try {
+        only = await verificationOn(this.supabase.client, e.id);
+      } catch {
+        break;
+      }
+      let q = this.supabase.client
+        .from('events_results')
+        .select('id')
+        .eq('event_id', e.id);
+      if (only) q = q.not('verified_at', 'is', null);
+      const { data, error } = await q.limit(1);
+      if (error) break;
+      if (data?.length) out.push({ id: e.id, event_name: e.event_name });
+    }
+    return out;
   }
 
   /** The browser-tab icon. Without the column (SQL not applied) there is none. */

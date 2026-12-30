@@ -770,6 +770,7 @@ export class ReportsService {
               .range(from, to),
         )),
       );
+      cancellations.push(...(await this.extraRefunds(ids)));
       const cats = await this.pageAll<{ id: string; label: string }>(
         (from, to) =>
           this.supabase.client
@@ -782,6 +783,42 @@ export class ReportsService {
       for (const c of cats) labels[c.id] = c.label;
     }
     return { orders, tickets, cancellations, labels };
+  }
+
+  /** Money returned on add-ons and upgrades bought later: it has no cancellation row of its own. */
+  private async extraRefunds(eventIds: string[]): Promise<CancelRow[]> {
+    const rows = await this.optionalRows<{
+      order_id: string;
+      orders: {
+        payments:
+          { refunds: { amount_inr: number; status: string }[] | null }[] | null;
+      } | null;
+    }>('order_extras', (from, to) =>
+      this.supabase.client
+        .from('order_extras')
+        .select('order_id, orders(payments(refunds(amount_inr, status)))')
+        .in('event_id', eventIds)
+        .eq('status', 'applied')
+        .order('order_id', { ascending: true })
+        .range(from, to),
+    );
+    return rows.flatMap((r) => {
+      const amount = (r.orders?.payments ?? [])
+        .flatMap((p) => p.refunds ?? [])
+        .filter((x) => x.status !== 'failed')
+        .reduce((n, x) => n + x.amount_inr, 0);
+      return amount
+        ? [
+            {
+              ticket_id: '',
+              order_id: r.order_id,
+              status: 'completed',
+              refund_amount_inr: amount,
+              refund_status: 'processed',
+            },
+          ]
+        : [];
+    });
   }
 
   private period(q: ReportPeriodQueryDto): { from?: string; to?: string } {

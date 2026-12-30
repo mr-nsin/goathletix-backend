@@ -57,5 +57,11 @@ Hand-run SQL that is NOT in `supabase/migrations/` on purpose: the Supabase GitH
 | 20270104000006_organiser_sales_end_bundles.sql | event_settings.sales_end_at, event_fee_items.bundle_items | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
 | 20270104000007_organiser_traffic.sql | event_traffic_counts and record_event_traffic() (RLS on, no policy, service_role only) | Applied (owner 2026-12-29), objects verified over the API (triggers, constraints and RLS not readable) |
 | 20270107000001_event_reminders.sql | event_reminders and event_reminder_sends for reminder emails (RLS on, no policy) | Not applied |
+| 20270108000001_organiser_order_extras.sql | order_extras for add-ons and upgrades bought after registration, one delivery per add-on (RLS on, no policy) | Not applied |
+| 20270108000002_organiser_winner_verification.sql | events_results.verified_at / verified_by, event_settings.verify_winners | Not applied |
+| 20270108000003_organiser_public_page.sql | organiser_pages: published and draft design of the public organiser page (RLS on, no policy) | Not applied |
+| 20270109000001_seller_order_cancel.sql | GA-078 seller_orders cancel_reason, cancelled_by, refund_due_inr and cancel_seller_order() (service_role only). Cancel answers 503 until applied | Not applied |
+| 20270110000001_seller_stock_reservation.sql | GA-078 stock holds for gear orders: seller_orders.stock_state, orders.checkout_key and stock_hold_until, place_gear_order / confirm_gear_order / release_expired_gear_holds (service_role only), trigger that settles stock on ship and cancel. Replaces cancel_seller_order(): run after 20270109000001, and again if that one is re-run | Not applied |
+| 20270111000001_organiser_documents.sql | Private bucket organiser-documents for verification documents (rows go in the existing organizer_kyc_documents). Upload answers 503 until applied | Not applied |
 
 Irreversible scripts live in `../manual/` and are never listed here.

@@ -60,6 +60,10 @@ export const SELLER_OWNERSHIP: Record<string, SellerOwnership> = {
   'SellerStoreController.order': t('SellerStoreController.order'),
   'SellerStoreController.advanceOrder': t('SellerStoreController.advanceOrder'),
   'SellerStoreController.decideReturn': t('SellerStoreController.decideReturn'),
+  'SellerStoreController.cancelOrder': t('SellerStoreController.cancelOrder'),
+  'SellerStoreController.restoreProduct': t(
+    'SellerStoreController.restoreProduct',
+  ),
   'SellerStoreController.listCoupons': t('SellerStoreController.listCoupons'),
   'SellerStoreController.createCoupon': {
     sellerOnly: 'inserts a coupon owned by :sellerId; the body carries no ids',

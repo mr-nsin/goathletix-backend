@@ -1,6 +1,8 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { verificationOn } from '../organiser/competitions/verification';
 import {
   failWith,
+  isMissing,
   isMissingColumn,
   typed,
 } from '../organiser/growth/growth.shared';
@@ -24,6 +26,22 @@ interface RegistrationRow {
   attendee_email: string | null;
   participants: { full_name: string | null; email: string | null } | null;
   event_categories: { label: string } | null;
+}
+
+/** The ticket link and who verified stay out; `verified_at` is reduced to yes or no. */
+const RESULT_COLUMNS =
+  'id, bib, attendee_name, category, finish_time_ms, status, rank, uploaded_at';
+
+interface ResultRow {
+  id: string;
+  bib: string | null;
+  attendee_name: string;
+  category: string | null;
+  finish_time_ms: number | null;
+  status: string;
+  rank: number | null;
+  uploaded_at: string;
+  verified_at?: string | null;
 }
 
 type EventRow = Record<string, unknown>;
@@ -70,12 +88,47 @@ export class PublicApiService {
     return { data, meta: meta(res.count, page, limit) };
   }
 
-  async registrations(
+  /** Uploaded results. `published` follows the event's "only verified results" switch. */
+  async results(
     organizerId: string,
     eventId: string,
     page: number,
     limit: number,
   ) {
+    await this.ownEvent(organizerId, eventId);
+    const from = (page - 1) * limit;
+    const query = (columns: string) =>
+      this.supabase.client
+        .from('events_results')
+        .select(columns, { count: 'exact' })
+        .eq('event_id', eventId)
+        .order('id')
+        .range(from, from + limit - 1);
+    let res = await query(`${RESULT_COLUMNS}, verified_at`);
+    if (isMissing(res.error)) res = await query(RESULT_COLUMNS);
+    if (res.error) {
+      // Results are not set up in this database: there are none to list.
+      if (isMissing(res.error)) return { data: [], meta: meta(0, page, limit) };
+      failWith(this.logger, 'list the results', res.error);
+    }
+    const onlyVerified = await verificationOn(this.supabase.client, eventId);
+    const data = typed<ResultRow[]>(res.data ?? []).map((r) => ({
+      id: r.id,
+      bib: r.bib,
+      name: r.attendee_name,
+      category: r.category,
+      finish_time_ms: r.finish_time_ms,
+      status: r.status,
+      rank: r.rank,
+      verified: Boolean(r.verified_at),
+      published: !onlyVerified || Boolean(r.verified_at),
+      uploaded_at: r.uploaded_at,
+    }));
+    return { data, meta: meta(res.count, page, limit) };
+  }
+
+  /** Another organiser's event answers exactly like one that does not exist. */
+  private async ownEvent(organizerId: string, eventId: string) {
     const event = await this.supabase.client
       .from('events')
       .select('*')
@@ -83,9 +136,17 @@ export class PublicApiService {
       .eq('organizer_id', organizerId)
       .maybeSingle<EventRow>();
     if (event.error) failWith(this.logger, 'look up the event', event.error);
-    // Another organiser's event answers exactly like one that does not exist.
     if (!event.data || event.data.deleted_at)
       throw new NotFoundException('Event not found');
+  }
+
+  async registrations(
+    organizerId: string,
+    eventId: string,
+    page: number,
+    limit: number,
+  ) {
+    await this.ownEvent(organizerId, eventId);
     const from = (page - 1) * limit;
     const res = await this.supabase.client
       .from('tickets')

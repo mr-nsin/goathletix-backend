@@ -180,3 +180,45 @@ describe('read-only API', () => {
     );
   });
 });
+
+describe('read-only API: results', () => {
+  const E1 = 'e1';
+  const service = (verify: boolean) =>
+    new PublicApiService(
+      db({
+        events: [
+          { id: E1, organizer_id: 'org1', deleted_at: null },
+          { id: 'e2', organizer_id: 'org2', deleted_at: null },
+        ],
+        events_results: [
+          {
+            id: 'r1',
+            event_id: E1,
+            attendee_name: 'A',
+            ticket_id: 'secret',
+            verified_at: '2027-01-01',
+          },
+          { id: 'r2', event_id: E1, attendee_name: 'B', verified_at: null },
+          { id: 'r3', event_id: 'e2', attendee_name: 'C' },
+        ],
+        event_settings: [{ event_id: E1, verify_winners: verify }],
+      }),
+    );
+
+  it('lists one event of this organiser and marks what is published', async () => {
+    const out = await service(true).results('org1', E1, 1, 25);
+    expect(out.data.map((r) => [r.name, r.verified, r.published])).toEqual([
+      ['A', true, true],
+      ['B', false, false],
+    ]);
+    expect(JSON.stringify(out)).not.toContain('secret');
+    const all = await service(false).results('org1', E1, 1, 25);
+    expect(all.data.every((r) => r.published)).toBe(true);
+  });
+
+  it('refuses another organiser', async () => {
+    await expect(
+      service(false).results('org1', 'e2', 1, 25),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});

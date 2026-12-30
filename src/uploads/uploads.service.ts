@@ -23,7 +23,7 @@ import {
 
 export const PUBLIC_BUCKET = 'event-media';
 export const PRIVATE_BUCKET = 'participant-photos';
-export const UPLOAD_KINDS = ['event-photo', 'logo'] as const;
+export const UPLOAD_KINDS = ['event-photo', 'logo', 'gallery'] as const;
 export type UploadKind = (typeof UPLOAD_KINDS)[number];
 
 const OFF = 'Image upload is not switched on yet';

@@ -15,6 +15,7 @@ import {
   releaseExpired,
 } from '../registrations/registration-lifecycle';
 import { SupabaseService } from '../supabase.service';
+import { deliverExtra, findExtra, type ExtraRow } from './extras.apply';
 import {
   RazorpayClient,
   RazorpayError,
@@ -67,6 +68,8 @@ export interface SettleResult {
   /** paid: the entry is confirmed. refunded: no place could be given, money goes back. processing: not final yet. */
   status: 'paid' | 'refunded' | 'processing' | 'failed';
   order_id: string;
+  /** Not finished here: a webhook must be delivered again. */
+  retry?: boolean;
 }
 
 const PAYMENT_COLUMNS =
@@ -245,7 +248,9 @@ export class PaymentsService {
     const row = await this.paymentByOrder(payment.order_id);
     if (!row) return { ok: true, ignored: true };
     if (event.event === 'payment.captured' || event.event === 'order.paid') {
-      await this.settle(row, payment);
+      const settled = await this.settle(row, payment);
+      if (settled.retry)
+        throw new ServiceUnavailableException('Still being recorded');
     } else if (event.event === 'payment.failed') {
       const res = await this.supabase.client
         .from('payments')
@@ -283,6 +288,10 @@ export class PaymentsService {
       .in('status', ['created', 'authorized', 'failed']);
     if (recorded.error) this.dbFail('record payment', recorded.error);
 
+    // An add-on or upgrade bought after registration has its own order with no tickets.
+    const extra = await findExtra(this.supabase.client, row.order_id);
+    if (extra) return this.settleExtra(extra, row, payment);
+
     let order = await this.order(row.order_id);
     const open = () =>
       (order.tickets ?? []).filter((t) => t.status === 'reserved');
@@ -305,11 +314,50 @@ export class PaymentsService {
     return done('refunded');
   }
 
+  private async settleExtra(
+    extra: ExtraRow,
+    row: PaymentRow,
+    payment: RazorpayPayment,
+  ): Promise<SettleResult> {
+    const client = this.supabase.client;
+    // Money already on its way back is never also delivered.
+    const sent = await client
+      .from('refunds')
+      .select('id')
+      .eq('payment_id', row.id)
+      .neq('status', 'failed');
+    if (sent.error) this.dbFail('load refunds', sent.error);
+    if (extra.status !== 'applied' && (sent.data ?? []).length > 0)
+      return { status: 'refunded', order_id: row.order_id };
+
+    const result = await deliverExtra(client, extra);
+    if (result === 'busy')
+      return { status: 'processing', order_id: row.order_id, retry: true };
+    if (result !== 'refund') return { status: result, order_id: row.order_id };
+    await this.returnUnplaced(
+      row,
+      payment,
+      'The add-on or upgrade could not be given',
+      false,
+    );
+    const marked = await client
+      .from('order_extras')
+      .update({ status: 'refunded' })
+      .eq('order_id', row.order_id);
+    if (marked.error) this.dbFail('mark refunded', marked.error);
+    return { status: 'refunded', order_id: row.order_id };
+  }
+
   /**
    * The hold ran out before the money arrived and the seats went back on sale: the whole payment is returned.
    * The refunds row, unique on provider_refund_id, is the claim that makes this happen once.
    */
-  private async returnUnplaced(row: PaymentRow, payment: RazorpayPayment) {
+  private async returnUnplaced(
+    row: PaymentRow,
+    payment: RazorpayPayment,
+    reason = 'The seat hold ended before the payment arrived',
+    late = true,
+  ) {
     const claim = `pending:auto:${payment.id}`;
     const prior = await this.supabase.client
       .from('refunds')
@@ -323,7 +371,7 @@ export class PaymentsService {
       amount_inr: row.amount_inr,
       provider_refund_id: claim,
       status: 'pending',
-      reason: 'The seat hold ended before the payment arrived',
+      reason,
     });
     if (claimed.error) {
       if (claimed.error.code === '23505') return;
@@ -342,7 +390,7 @@ export class PaymentsService {
         .eq('provider_refund_id', claim);
       if (saved.error) this.logger.error(`refund id: ${saved.error.message}`);
       await this.markRefunded(row.id, row.order_id);
-      await this.notify.refund(row.order_id, row.amount_inr, true);
+      await this.notify.refund(row.order_id, row.amount_inr, late);
     } catch (err) {
       this.logger.error(
         `automatic refund of ${payment.id} failed: ${String(err)}`,

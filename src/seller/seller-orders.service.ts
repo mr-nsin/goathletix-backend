@@ -9,11 +9,12 @@ import {
 import { SupabaseService } from '../supabase.service';
 import type { OrderStatusDto, ReturnDecisionDto } from './dto/seller-ops.dto';
 import { writeSellerAudit } from './seller.audit';
+import { stockStatusFrom } from './seller.logic';
 import { fail, isMissing, soft } from './seller.shared';
 
 type Row = Record<string, unknown>;
 
-/** Forward only, one step at a time. Cancelling and refunding need the payment provider. */
+/** Forward only, one step at a time. Cancelling is its own call; refunding needs the payment provider. */
 export const NEXT_STATUS: Record<string, string> = {
   pending: 'accepted',
   accepted: 'packed',
@@ -30,7 +31,13 @@ const STAMP: Record<string, string> = {
   delivered: 'delivered_at',
 };
 
-/** Fulfilment and returns. Money is never touched here. */
+/** Only an order that has not left the seller can be cancelled. */
+export const CANCELLABLE: readonly string[] = ['pending', 'accepted', 'packed'];
+
+/** PostgREST and Postgres codes for a function the database does not have yet. */
+const NO_FUNCTION = new Set(['PGRST202', '42883']);
+
+/** Fulfilment, cancellation and returns. Money is never touched here. */
 @Injectable()
 export class SellerOrdersService {
   private readonly logger = new Logger(SellerOrdersService.name);
@@ -64,7 +71,93 @@ export class SellerOrdersService {
         .select('id, carrier, tracking_number, tracking_url, status')
         .eq('seller_order_id', orderId),
     );
-    return { ...order, shipment: shipments.rows[0] ?? null };
+    // These columns arrive with pending SQL 20270109000001; without them nothing can be cancelled.
+    const cancel = await soft<Row>(
+      this.logger,
+      'order cancellation',
+      this.supabase.client
+        .from('seller_orders')
+        .select('cancelled_at, cancel_reason, refund_due_inr')
+        .eq('id', orderId)
+        .eq('seller_id', sellerId),
+    );
+    return {
+      ...order,
+      ...(cancel.rows[0] ?? {}),
+      cancel_supported: cancel.available,
+      shipment: shipments.rows[0] ?? null,
+    };
+  }
+
+  /**
+   * Cancels an unshipped order: the database releases the held stock and records the refund as due, in one
+   * transaction. No money moves: there is no payment provider.
+   */
+  async cancel(
+    sellerId: string,
+    userId: string,
+    orderId: string,
+    reason: string,
+  ) {
+    const order = await this.own(sellerId, orderId);
+    const notNow = () =>
+      new ConflictException(
+        'Only an order that has not shipped can be cancelled.',
+      );
+    if (!CANCELLABLE.includes(String(order.status))) throw notNow();
+    const { data, error } = (await this.supabase.client.rpc(
+      'cancel_seller_order',
+      {
+        p_seller: sellerId,
+        p_order: orderId,
+        p_actor: userId,
+        p_reason: reason,
+      },
+    )) as { data: unknown; error: { code?: string } | null };
+    if (error) {
+      if (isMissing(error) || NO_FUNCTION.has(error.code ?? ''))
+        throw new ServiceUnavailableException(
+          'Cancelling orders is not switched on yet.',
+        );
+      return fail(this.logger, 'order cancel', error);
+    }
+    if (data === 'not_found') throw new NotFoundException('Not found');
+    if (data !== 'cancelled') throw notNow();
+    await this.refreshStockStatus(orderId);
+    await writeSellerAudit(this.supabase, {
+      sellerId,
+      actorUserId: userId,
+      action: 'order.cancelled',
+      entityType: 'seller_order',
+      entityId: orderId,
+      summary: `Order cancelled: ${reason.slice(0, 80)}`,
+    });
+    return this.get(sellerId, orderId);
+  }
+
+  /** The in stock / low label on each product of the order, after its stock was released. Never fails the cancel. */
+  private async refreshStockStatus(orderId: string) {
+    const items = await this.supabase.client
+      .from('order_items')
+      .select('product_id')
+      .eq('seller_order_id', orderId);
+    const ids = new Set(
+      ((items.data ?? []) as Row[])
+        .map((i) => i.product_id)
+        .filter((id): id is string => typeof id === 'string'),
+    );
+    for (const id of ids) {
+      const { data } = await this.supabase.client
+        .from('product_variants')
+        .select('stock_qty, reserved_qty, low_stock_threshold, is_active')
+        .eq('product_id', id);
+      const status = stockStatusFrom(data ?? []);
+      if (status)
+        await this.supabase.client
+          .from('products')
+          .update({ stock_status: status })
+          .eq('id', id);
+    }
   }
 
   async advance(
@@ -94,6 +187,11 @@ export class SellerOrdersService {
       .eq('status', from)
       .select('id')
       .maybeSingle();
+    // Raised by the stock trigger (SQL 20270110000001).
+    if (error?.code === 'GA001')
+      throw new ConflictException('This order is not paid yet.');
+    if (error?.code === 'GA002')
+      throw new ConflictException('This order was cancelled.');
     if (error) return fail(this.logger, 'order update', error);
     if (!data)
       throw new ConflictException('This order changed. Reload and try again.');

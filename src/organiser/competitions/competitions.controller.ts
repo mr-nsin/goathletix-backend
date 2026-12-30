@@ -1,4 +1,6 @@
 import {
+  HttpCode,
+  Put,
   Body,
   Controller,
   Delete,
@@ -27,6 +29,8 @@ import {
   UpdateResultDto,
   UpdateTeamMemberDto,
   UploadResultsDto,
+  ResultVerificationDto,
+  VerifyResultsDto,
 } from './competitions.dto';
 import { ResultsService } from './results.service';
 import { TeamMembersService } from './team-members.service';
@@ -63,6 +67,35 @@ export class OrganiserCompetitionsController {
     @Body() dto: UploadResultsDto,
   ) {
     return this.results.upload(organizerId, user.id, eventId, dto);
+  }
+
+  @Put('results/verification')
+  @RequirePermission('participants.write')
+  setVerification(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ResultVerificationDto,
+  ) {
+    return this.results.setVerification(organizerId, user.id, eventId, dto.on);
+  }
+
+  @Post('results/verify')
+  @HttpCode(200)
+  @RequirePermission('participants.write')
+  verifyResults(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: VerifyResultsDto,
+  ) {
+    return this.results.verify(
+      organizerId,
+      user.id,
+      eventId,
+      dto.ids,
+      dto.verified,
+    );
   }
 
   @Patch('results/:resultId')

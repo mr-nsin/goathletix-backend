@@ -62,6 +62,8 @@ export class SellerProductsService {
     if (query.status === 'archived') q = q.eq('is_active', false);
     else if (query.status)
       q = q.eq('is_active', true).eq('review_status', query.status);
+    if (query.stock === 'low')
+      q = q.eq('is_active', true).in('stock_status', ['low', 'out_of_stock']);
     const term = query.q ? safeLike(query.q) : '';
     if (term) q = q.ilike('title', `%${term}%`);
     const { data, error, count } = await q
@@ -103,6 +105,7 @@ export class SellerProductsService {
         (s, v) => s + (v.stock_qty - v.reserved_qty),
         0,
       ),
+      reserved_total: active.reduce((s, v) => s + v.reserved_qty, 0),
       low_stock: active.some(isLowStock),
     };
   }
@@ -349,6 +352,31 @@ export class SellerProductsService {
     return data;
   }
 
+  /** An archived product comes back as a draft, so nothing returns to sale without a review. */
+  async restore(sellerId: string, userId: string, productId: string) {
+    const product = await this.own(sellerId, productId);
+    if (product.is_active !== false)
+      throw new ConflictException('This product is not archived.');
+    const { data, error } = await this.supabase.client
+      .from('products')
+      .update({ is_active: true, review_status: 'draft', submitted_at: null })
+      .eq('id', productId)
+      .eq('seller_id', sellerId)
+      .select(DETAIL_COLUMNS)
+      .maybeSingle<Row>();
+    if (error) return fail(this.logger, 'product restore', error);
+    if (!data) throw new NotFoundException('Not found');
+    await writeSellerAudit(this.supabase, {
+      sellerId,
+      actorUserId: userId,
+      action: 'product.restore',
+      entityType: 'product',
+      entityId: productId,
+      summary: 'Archived product restored as a draft',
+    });
+    return data;
+  }
+
   /* ----------------------------- variants ----------------------------- */
 
   async variants(sellerId: string, productId: string) {
@@ -510,6 +538,11 @@ export class SellerProductsService {
       .maybeSingle();
     if (isUniqueViolation(error))
       throw new ConflictException('You already use that SKU on another item.');
+    // An order took some of this stock between the check above and the write.
+    if (error?.code === '23514')
+      throw new ConflictException(
+        'Stock cannot go below what open orders hold. Reload and try again.',
+      );
     if (error) return fail(this.logger, 'variant update', error);
     if (!data) throw new NotFoundException('Not found');
     const priced =

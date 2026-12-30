@@ -343,7 +343,7 @@ OTHER['IdProofUploadController.upload'] = {
   why: 'stores a checkout document and returns only its name; rate limited',
 };
 
-// Ticket link routes: participant photo and team members.
+// Ticket link routes: participant photo, team members, add-ons and upgrades.
 Object.assign(
   OTHER,
   Object.fromEntries(
@@ -353,12 +353,23 @@ Object.assign(
       'GuestTeamMembersController.list',
       'GuestTeamMembersController.add',
       'GuestTeamMembersController.remove',
+      'GuestExtrasController.offer',
+      'GuestExtrasController.start',
     ].map((id) => [
       id,
       { kind: 'public' as const, why: 'private ticket link; rate limited' },
     ]),
   ),
 );
+
+OTHER['PublicApiController.results'] = {
+  kind: 'apikey',
+  why: 'read only; the event must belong to the key organiser; no ticket or user ids; public-api.spec.ts',
+};
+OTHER['StaffDocumentsController.link'] = {
+  kind: 'staff',
+  why: 'a verification document, for review; audited',
+};
 
 const SRC_ORGANISER = __dirname;
 

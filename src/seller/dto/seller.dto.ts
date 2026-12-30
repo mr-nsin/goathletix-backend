@@ -66,6 +66,8 @@ export class UpdateProfileDto {
 export class ListProductsQueryDto {
   @Optional() @trim() @IsString() @MaxLength(80) q?: string;
   @Optional() @IsIn(PRODUCT_STATUS_FILTERS) status?: string;
+  /** Only products running low or sold out. */
+  @Optional() @IsIn(['low']) stock?: string;
   @Optional() @Type(() => Number) @IsInt() @Min(1) @Max(10000) page?: number;
   @Optional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }

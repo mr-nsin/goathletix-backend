@@ -2,11 +2,17 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { SupabaseService } from '../../supabase.service';
-import { assertEvent, failWith, isMissing } from '../growth/growth.shared';
+import {
+  assertEvent,
+  failWith,
+  isMissing,
+  notSetUp,
+} from '../growth/growth.shared';
 import { writeAudit } from '../verification/audit-log';
 import {
   ListResultsQueryDto,
@@ -15,6 +21,7 @@ import {
   UploadResultsDto,
 } from './competitions.dto';
 import { normaliseResultRow } from './competitions.logic';
+import { verificationOn } from './verification';
 
 const RESULT_COLUMNS =
   'id, event_id, ticket_id, bib, attendee_name, category, division_id, finish_time_ms, status, rank, uploaded_at';
@@ -38,20 +45,117 @@ export class ResultsService {
 
   async list(organizerId: string, eventId: string, query: ListResultsQueryDto) {
     await assertEvent(this.supabase, this.logger, organizerId, eventId);
-    let q = this.supabase.client
-      .from('events_results')
-      .select(RESULT_COLUMNS)
-      .eq('event_id', eventId);
-    if (query.category) q = q.eq('category', query.category);
-    if (query.divisionId) q = q.eq('division_id', query.divisionId);
-    const { data, error } = await q
-      .order('rank', { ascending: true, nullsFirst: false })
-      .order('finish_time_ms', { ascending: true, nullsFirst: false });
+    const run = (columns: string) => {
+      let q = this.supabase.client
+        .from('events_results')
+        .select(columns)
+        .eq('event_id', eventId);
+      if (query.category) q = q.eq('category', query.category);
+      if (query.divisionId) q = q.eq('division_id', query.divisionId);
+      return q
+        .order('rank', { ascending: true, nullsFirst: false })
+        .order('finish_time_ms', { ascending: true, nullsFirst: false });
+    };
+    let available = true;
+    let { data, error } = await run(`${RESULT_COLUMNS}, verified_at`);
+    if (error && isMissing(error)) {
+      available = false;
+      ({ data, error } = await run(RESULT_COLUMNS));
+    }
     if (error) {
-      if (isMissing(error)) return { data: [], setup_needed: true };
+      if (isMissing(error))
+        return {
+          data: [],
+          setup_needed: true,
+          verification: { available: false, on: false },
+        };
       failWith(this.logger, 'load results', error);
     }
-    return { data: data ?? [], setup_needed: false };
+    return {
+      data: data ?? [],
+      setup_needed: false,
+      verification: {
+        available,
+        on: available && (await this.verifying(eventId)),
+      },
+    };
+  }
+
+  /** Switches "only verified results are published and certified" on or off for one event. */
+  async setVerification(
+    organizerId: string,
+    userId: string,
+    eventId: string,
+    on: boolean,
+  ) {
+    await assertEvent(this.supabase, this.logger, organizerId, eventId);
+    const { error } = await this.supabase.client
+      .from('event_settings')
+      .upsert(
+        { event_id: eventId, verify_winners: on },
+        { onConflict: 'event_id' },
+      );
+    if (error) {
+      if (isMissing(error)) throw notSetUp();
+      failWith(this.logger, 'save the setting', error);
+    }
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId,
+      actorUserId: userId,
+      action: 'results.verification',
+      entityType: 'event',
+      entityId: eventId,
+      summary: on
+        ? 'Only verified results are published now'
+        : 'All results are published now',
+    });
+    return { on };
+  }
+
+  /** The organiser's sign-off on chosen results (or its withdrawal). */
+  async verify(
+    organizerId: string,
+    userId: string,
+    eventId: string,
+    ids: string[],
+    verified: boolean,
+  ) {
+    await assertEvent(this.supabase, this.logger, organizerId, eventId);
+    const { data, error } = await this.supabase.client
+      .from('events_results')
+      .update({
+        verified_at: verified ? new Date().toISOString() : null,
+        verified_by: verified ? userId : null,
+      })
+      .eq('event_id', eventId)
+      .in('id', ids)
+      .select('id');
+    if (error) {
+      if (isMissing(error)) throw notSetUp();
+      failWith(this.logger, 'save the verification', error);
+    }
+    const count = ((data ?? []) as unknown[]).length;
+    if (!count) throw new NotFoundException('Result not found');
+    await writeAudit(this.supabase, {
+      organizerId,
+      eventId,
+      actorUserId: userId,
+      action: verified ? 'results.verify' : 'results.unverify',
+      entityType: 'event',
+      entityId: eventId,
+      summary: `${verified ? 'Verified' : 'Withdrew verification of'} ${count} results`,
+    });
+    return { count, verified };
+  }
+
+  private async verifying(eventId: string) {
+    try {
+      return await verificationOn(this.supabase.client, eventId);
+    } catch (err) {
+      this.logger.error(String(err));
+      throw new InternalServerErrorException('Could not load the results');
+    }
   }
 
   async upload(
@@ -174,6 +278,14 @@ export class ResultsService {
     }
     const saved = (data ?? []) as unknown[];
     if (saved.length === 0) throw new NotFoundException('Result not found');
+    // What was signed off is no longer what is stored.
+    const cleared = await this.supabase.client
+      .from('events_results')
+      .update({ verified_at: null, verified_by: null })
+      .eq('id', resultId)
+      .eq('event_id', eventId);
+    if (cleared.error && !isMissing(cleared.error))
+      failWith(this.logger, 'clear the verification', cleared.error);
     await writeAudit(this.supabase, {
       organizerId,
       eventId,
@@ -216,12 +328,14 @@ export class ResultsService {
 
   /** Public view: results of a published event, grouped by category. */
   async listPublic(eventId: string, category?: string) {
+    const only = await this.verifying(eventId);
     let q = this.supabase.client
       .from('events_results')
       .select(
         'bib, attendee_name, category, finish_time_ms, status, rank, uploaded_at',
       )
       .eq('event_id', eventId);
+    if (only) q = q.not('verified_at', 'is', null);
     if (category) q = q.eq('category', category);
     const { data, error } = await q
       .order('category', { ascending: true, nullsFirst: true })

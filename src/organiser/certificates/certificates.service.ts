@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { NotifyService } from '../../common/mail/notify.service';
+import { verificationOn } from '../competitions/verification';
 import { SupabaseService } from '../../supabase.service';
 import { cast, writeAudit } from '../waivers/audit-log';
 import {
@@ -206,6 +207,11 @@ export class CertificatesService {
       );
     }
 
+    // With winner verification on, anything that states a placing needs a verified result behind it.
+    if (template.kind !== 'participation' || dto.position || dto.resultText) {
+      await this.requireVerified(eventId, tickets);
+    }
+
     const existing = await this.issuedTickets(template.id, eventId);
     const fresh = tickets.filter((t) => !existing.has(t.id));
     const issued: {
@@ -344,6 +350,37 @@ export class CertificatesService {
       .range(0, MAX_ISSUE - 1);
     if (error) this.fail('finishers', error);
     return data ?? [];
+  }
+
+  private async requireVerified(eventId: string, tickets: { id: string }[]) {
+    let on: boolean;
+    try {
+      on = await verificationOn(this.supabase.client, eventId);
+    } catch (err) {
+      this.logger.error(String(err));
+      throw new InternalServerErrorException('Could not complete the request');
+    }
+    if (!on) return;
+    const verified = new Set<string>();
+    for (let i = 0; i < tickets.length; i += CHUNK) {
+      const { data, error } = await this.supabase.client
+        .from('events_results')
+        .select('ticket_id')
+        .eq('event_id', eventId)
+        .in(
+          'ticket_id',
+          tickets.slice(i, i + CHUNK).map((t) => t.id),
+        )
+        .not('verified_at', 'is', null);
+      if (error) this.fail('verified results', error);
+      for (const r of (data ?? []) as unknown as { ticket_id: string }[])
+        verified.add(r.ticket_id);
+    }
+    const open = tickets.filter((t) => !verified.has(t.id)).length;
+    if (open)
+      throw new ConflictException(
+        `Winner verification is on. Verify the results first: ${open} of these entries have no verified result`,
+      );
   }
 
   private async issuedTickets(templateId: string, eventId: string) {

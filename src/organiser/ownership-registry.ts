@@ -42,6 +42,14 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
     spec: 'reminders/reminders.spec.ts',
     test: 'RemindersController.save',
   },
+  'OrganiserCompetitionsController.setVerification': {
+    spec: 'competitions/competitions.verify.spec.ts',
+    test: 'OrganiserCompetitionsController.setVerification',
+  },
+  'OrganiserCompetitionsController.verifyResults': {
+    spec: 'competitions/competitions.verify.spec.ts',
+    test: 'OrganiserCompetitionsController.verifyResults',
+  },
   'RefundsController.quote': {
     spec: '../payments/refunds.spec.ts',
     test: 'RefundsController.quote',
@@ -53,6 +61,10 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'RefundsController.refundAll': {
     spec: '../payments/refunds.spec.ts',
     test: 'RefundsController.refundAll',
+  },
+  'RefundsController.sendExtra': {
+    spec: '../payments/extras.spec.ts',
+    test: 'RefundsController.sendExtra',
   },
   'RefundsController.send': {
     spec: '../payments/refunds.spec.ts',
@@ -424,6 +436,23 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
     organizerOnly:
       'verification rows are keyed by organizer_id only; no other id in the request',
   },
+  // Verification documents: see verification/documents.spec.ts.
+  'OrganiserDocumentsController.list': {
+    spec: 'verification/documents.spec.ts',
+    test: 'OrganiserDocumentsController.list',
+  },
+  'OrganiserDocumentsController.upload': {
+    spec: 'verification/documents.spec.ts',
+    test: 'OrganiserDocumentsController.upload',
+  },
+  'OrganiserDocumentsController.link': {
+    spec: 'verification/documents.spec.ts',
+    test: 'OrganiserDocumentsController.link',
+  },
+  'OrganiserDocumentsController.remove': {
+    spec: 'verification/documents.spec.ts',
+    test: 'OrganiserDocumentsController.remove',
+  },
   // Workspace pages (war room, task manager, recycle bin, branding): see workspace/workspace.service.spec.ts.
   'WarRoomController.snapshot': W('WarRoomController.snapshot'),
   'TasksController.list': W('TasksController.list'),
@@ -436,6 +465,13 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   },
   'RecycleBinController.restore': W('RecycleBinController.restore'),
   'RecycleBinController.purge': W('RecycleBinController.purge'),
+  'PublicPageController.get': {
+    organizerOnly: 'reads rows keyed by the organizer id from the route only',
+  },
+  'PublicPageController.save': {
+    organizerOnly:
+      'writes the row keyed by the organizer id from the route only',
+  },
   'BrandingController.get': {
     organizerOnly: 'reads the organizers row with the id from the route only',
   },

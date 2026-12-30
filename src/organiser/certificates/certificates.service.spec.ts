@@ -26,6 +26,7 @@ function supabaseWith(...results: Result[]) {
       'delete',
       'eq',
       'in',
+      'not',
       'range',
       'order',
       'single',
@@ -141,6 +142,7 @@ describe('CertificatesService', () => {
         { id: T1, participant_id: 'p1', status: 'checked_in' },
         { id: 'T2', participant_id: 'p2', status: 'checked_in' },
       ]),
+      ok(null), // event settings: winner verification is off
       ok([{ ticket_id: 'T2' }]),
       ok([{ id: 'c1', ticket_id: T1, verification_code: 'a'.repeat(18) }]),
       ok(null),
@@ -156,6 +158,24 @@ describe('CertificatesService', () => {
     ];
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ ticket_id: T1, issued_by: USER });
+  });
+
+  it('refuses to certify an unverified result while verification is on', async () => {
+    const { supabase, argsOf } = supabaseWith(
+      ok({ id: EVENT }),
+      ok(template()),
+      ok([{ id: T1, participant_id: 'p1', status: 'checked_in' }]),
+      ok({ verify_winners: true }),
+      ok([]),
+    );
+    const service = new CertificatesService(supabase);
+    await expect(
+      service.issue(ORG, USER, EVENT, {
+        templateId: TEMPLATE,
+        ticketIds: [T1],
+      }),
+    ).rejects.toThrow('Verify the results first');
+    expect(argsOf('certificate_issues', 'insert')).toEqual([]);
   });
 
   it('only issues finisher certificates to checked-in tickets', async () => {

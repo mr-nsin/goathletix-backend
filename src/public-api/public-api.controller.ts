@@ -23,6 +23,21 @@ export class PublicApiController {
     return this.api.events(req.apiKey.organizerId, query.page, query.limit);
   }
 
+  @Get('events/:eventId/results')
+  @RequireScope('results.read')
+  results(
+    @Req() req: ApiKeyRequest,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Query() query: PageQueryDto,
+  ) {
+    return this.api.results(
+      req.apiKey.organizerId,
+      eventId,
+      query.page,
+      query.limit,
+    );
+  }
+
   @Get('events/:eventId/registrations')
   @RequireScope('participants.read')
   registrations(

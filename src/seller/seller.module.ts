@@ -10,6 +10,8 @@ import { SellerTeamService } from './seller-team.service';
 import { StaffSellersController } from './staff-sellers.controller';
 import { StaffSellersService } from './staff-sellers.service';
 import { SellerUploadsService } from './seller-uploads.service';
+import { StockHoldScheduler } from './stock-hold.scheduler';
+import { StockReservationService } from './stock-reservation.service';
 import { ShopController, StoreController } from './store/store.controller';
 import { StoreService } from './store/store.service';
 import { SellerCommerceService } from './seller-commerce.service';
@@ -40,9 +42,11 @@ import { SellerService } from './seller.service';
     SellerTeamService,
     StaffSellersService,
     StoreService,
+    StockReservationService,
+    StockHoldScheduler,
     SellerManagerGuard,
     PlatformStaffGuard,
   ],
-  exports: [SellerManagerGuard],
+  exports: [SellerManagerGuard, StockReservationService],
 })
 export class SellerModule {}

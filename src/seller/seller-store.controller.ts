@@ -32,6 +32,7 @@ import {
 } from './dto/seller.dto';
 import {
   AnswerDto,
+  CancelOrderDto,
   CreateCouponDto,
   DaysQueryDto,
   HelpDto,
@@ -127,7 +128,7 @@ export class SellerStoreController {
     return this.seller.storefront(sellerId);
   }
 
-  /** The body's `sections`; checked field by field before it is saved. Null puts the default page back. */
+  /** Publishes, or keeps a draft. Every field is checked before it is saved. */
   @RequireSellerPermission('profile.write')
   @Put('storefront')
   saveStorefront(
@@ -135,7 +136,13 @@ export class SellerStoreController {
     @CurrentUser() user: AuthUser,
     @Body() body: SaveStorefrontDto,
   ) {
-    return this.seller.saveStorefront(sellerId, user.id, body.sections);
+    return this.seller.saveStorefront(
+      sellerId,
+      user.id,
+      body.sections,
+      body.design,
+      body.draft,
+    );
   }
 
   @RequireSellerPermission('overview.read')
@@ -207,6 +214,18 @@ export class SellerStoreController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.products.archive(sellerId, user.id, productId);
+  }
+
+  /** Brings an archived product back as a draft: it is reviewed again before it goes on sale. */
+  @RequireSellerPermission('products.submit')
+  @Post('products/:productId/restore')
+  @HttpCode(200)
+  restoreProduct(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Param('productId', ParseUUIDPipe) productId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.products.restore(sellerId, user.id, productId);
   }
 
   @RequireSellerPermission('products.read')
@@ -341,6 +360,19 @@ export class SellerStoreController {
     @Body() dto: OrderStatusDto,
   ) {
     return this.fulfilment.advance(sellerId, user.id, orderId, dto);
+  }
+
+  /** Managers and the owner: it releases stock and records money owed to the shopper. */
+  @RequireSellerPermission('returns.write')
+  @Post('orders/:orderId/cancel')
+  @HttpCode(200)
+  cancelOrder(
+    @Param('sellerId', ParseUUIDPipe) sellerId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CancelOrderDto,
+  ) {
+    return this.fulfilment.cancel(sellerId, user.id, orderId, dto.reason);
   }
 
   @RequireSellerPermission('returns.write')

@@ -105,6 +105,11 @@ export class CreateCouponDto extends CouponFields {
 /** The code and discount of a coupon never change once shared: switch it off and make another. */
 export class UpdateCouponDto extends CouponFields {}
 
+export class CancelOrderDto {
+  /** Kept on the order and in the activity log. */
+  @trim() @IsString() @Length(3, 300) reason!: string;
+}
+
 export class ReplyDto {
   /** Null removes the reply. */
   @ValidateIf((_, v) => v !== null)

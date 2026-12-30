@@ -32,6 +32,7 @@ import { WorkspaceModule } from './organiser/workspace/workspace.module';
 import { CompetitionsModule } from './organiser/competitions/competitions.module';
 import { PlatformModule } from './organiser/platform/platform.module';
 import { DomainsModule } from './organiser/domains/domains.module';
+import { PublicPageModule } from './organiser/public-page/public-page.module';
 import { SellerModule } from './seller/seller.module';
 import { PublicHelpModule } from './public-help/public-help.module';
 import { PublicApiModule } from './public-api/public-api.module';
@@ -67,6 +68,7 @@ import { ParticipantSelfServiceModule } from './participant-hub/participant-hub.
     CompetitionsModule,
     PlatformModule,
     DomainsModule,
+    PublicPageModule,
     SellerModule,
     SurveysModule,
     PublicFormsModule,

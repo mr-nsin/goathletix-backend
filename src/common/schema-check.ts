@@ -78,6 +78,20 @@ export const REQUIRED_SCHEMA: ExpectedSchema = {
   ],
 };
 
+/**
+ * SQL that has features behind it but that the code works without (they stay off). Reported at boot, never a reason
+ * to stop it. Move an entry to REQUIRED_SCHEMA once it has been applied everywhere.
+ */
+export const OPTIONAL_SCHEMA: ExpectedSchema = {
+  tables: {
+    order_extras: ['order_id', 'event_id', 'ticket_id', 'status'],
+    organiser_pages: ['organizer_id', 'published', 'draft'],
+    events_results: ['verified_at', 'verified_by'],
+    event_settings: ['verify_winners'],
+  },
+  functions: [],
+};
+
 export interface SchemaCheckResult {
   /** Items that are certainly absent, e.g. "table organizer_invitations" or "column events.schedule_items". */
   missing: string[];
@@ -227,6 +241,24 @@ export function schemaMissingMessage(missing: string[]): string {
   );
 }
 
+/** One warning naming what is not applied yet. Never throws. */
+export async function reportOptional(
+  supabase: SupabaseService,
+  opts: SchemaCheckOptions = {},
+  expected: ExpectedSchema = OPTIONAL_SCHEMA,
+): Promise<void> {
+  try {
+    const { missing } = await checkSchema(supabase, expected, opts);
+    if (missing.length > 0)
+      logger.warn('optional features are off: SQL not applied', {
+        missing,
+        hint: 'apply supabase/pending SQL to switch them on',
+      });
+  } catch {
+    // A report only.
+  }
+}
+
 /**
  * Boot hook. SCHEMA_CHECK=off skips it. In production a missing item stops the boot with a message
  * naming each one; elsewhere it logs one warning line. Items that could not be checked never stop a boot.
@@ -241,6 +273,8 @@ export async function enforceSchema(
     logger.info('schema check skipped', { setting: 'SCHEMA_CHECK=off' });
     return null;
   }
+  // Not awaited: it must neither delay nor stop a boot.
+  if (expected === REQUIRED_SCHEMA) void reportOptional(supabase, opts);
   let timer: NodeJS.Timeout | undefined;
   const result = await Promise.race([
     checkSchema(supabase, expected, opts),

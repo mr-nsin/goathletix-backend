@@ -29,7 +29,11 @@ export function fakeDb(
             };
           rows.push({ id: `${table}-${++seq}`, ...p });
         }
-        return { data: null, error: null };
+        // As with insert().select(): the new rows come back.
+        return {
+          data: rows.slice(rows.length - payload.length).map((r) => ({ ...r })),
+          error: null,
+        };
       }
       // `a.b` filters read embedded rows.
       const hit = rows.filter((r) => filters.every((f) => f(r))).slice(0, max);
@@ -82,6 +86,7 @@ export function fakeDb(
       ),
       order: () => q,
       limit: (n: number) => ((max = n), q),
+      single: () => q.maybeSingle(),
       maybeSingle: () => {
         const res = run();
         return Promise.resolve({
