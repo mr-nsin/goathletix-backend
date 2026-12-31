@@ -69,6 +69,8 @@ async function bootstrap() {
     rawBody: true,
   });
   app.disable('x-powered-by');
+  // Saved designs carry small images (certificate logo, signature); the default 100 kB is too small for them.
+  app.useBodyParser('json', { limit: '2mb' });
   app.use(requestIdMiddleware);
   app.use(securityHeadersMiddleware);
   // Allowlist from CORS_ORIGINS, plus verified organiser domains on public routes only.

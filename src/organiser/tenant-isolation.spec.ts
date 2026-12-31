@@ -619,6 +619,11 @@ const CASES: Case[] = [
       new CertificatesService(s).update(ORG, USER, OBJ, dto({ name: 'x' })),
   },
   {
+    id: 'CertificatesController.remove',
+    kind: 'refuse',
+    run: (s) => new CertificatesService(s).remove(ORG, USER, OBJ),
+  },
+  {
     id: 'CertificatesController.issue',
     kind: 'refuse',
     run: (s) =>

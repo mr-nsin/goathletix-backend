@@ -145,6 +145,7 @@ const DESIGN_MAP: Record<string, string> = {
   showQr: 'show_qr',
   tagline: 'tagline',
   note: 'note',
+  design: 'design',
 };
 
 const SCHEME_MAP: Record<string, string> = {
@@ -158,6 +159,7 @@ const SCHEME_MAP: Record<string, string> = {
   showTeam: 'show_team',
   showEvent: 'show_event',
   cardSize: 'card_size',
+  design: 'design',
 };
 
 /** Copies the defined DTO keys to their snake_case columns. */
@@ -731,6 +733,7 @@ export class EventConfigService {
       'event_ticket_designs',
       { event_id: eventId, ...mapColumns(dto, DESIGN_MAP) },
       'event_id',
+      ['design'],
     );
     await this.audit(organizerId, eventId, userId, 'ticket_design.update', {
       keys: Object.keys(mapColumns(dto, DESIGN_MAP)),
@@ -774,7 +777,12 @@ export class EventConfigService {
         end: r.end,
       }));
     }
-    const saved = await this.upsertOne('event_number_schemes', row, 'event_id');
+    const saved = await this.upsertOne(
+      'event_number_schemes',
+      row,
+      'event_id',
+      ['design'],
+    );
     await this.audit(organizerId, eventId, userId, 'number_scheme.update', {
       keys: Object.keys(row).filter((k) => k !== 'event_id'),
     });

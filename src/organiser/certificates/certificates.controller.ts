@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -52,6 +53,16 @@ export class CertificatesController {
     @Body() dto: UpdateCertificateTemplateDto,
   ) {
     return this.certificates.update(organizerId, user.id, templateId, dto);
+  }
+
+  @RequirePermission('settings.write')
+  @Delete('certificate-templates/:templateId')
+  remove(
+    @Param('organizerId', ParseUUIDPipe) organizerId: string,
+    @Param('templateId', ParseUUIDPipe) templateId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.certificates.remove(organizerId, user.id, templateId);
   }
 
   @RequirePermission('participants.write')

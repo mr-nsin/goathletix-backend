@@ -7,6 +7,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsObject,
   IsString,
   IsUUID,
   Length,
@@ -52,6 +53,8 @@ export class CreateCertificateTemplateDto {
   @Optional() @IsBoolean() showResult?: boolean;
   @Optional() @IsString() @MaxLength(30) resultLabel?: string;
   @Optional() @IsBoolean() allEvents?: boolean;
+  /** Designer settings, kept as sent (column `design`, size capped by the database). */
+  @Optional() @IsObject() design?: Record<string, unknown>;
   @Optional()
   @IsArray()
   @ArrayMaxSize(200)
@@ -79,6 +82,8 @@ export class UpdateCertificateTemplateDto {
   @Optional() @IsBoolean() showResult?: boolean;
   @Optional() @IsString() @MaxLength(30) resultLabel?: string;
   @Optional() @IsBoolean() allEvents?: boolean;
+  /** Designer settings, kept as sent (column `design`, size capped by the database). */
+  @Optional() @IsObject() design?: Record<string, unknown>;
   @Optional() @IsBoolean() isActive?: boolean;
   @Optional()
   @IsArray()

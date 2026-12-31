@@ -125,6 +125,7 @@ export const OWNERSHIP: Record<string, OwnershipEntry> = {
   'DomainsController.remove': tenant('DomainsController.remove'),
   'CertificatesController.update': tenant('CertificatesController.update'),
   'CertificatesController.issue': tenant('CertificatesController.issue'),
+  'CertificatesController.remove': tenant('CertificatesController.remove'),
   'CommunicationsController.preview': tenant(
     'CommunicationsController.preview',
   ),

@@ -65,5 +65,6 @@ Hand-run SQL that is NOT in `supabase/migrations/` on purpose: the Supabase GitH
 | 20270109000001_seller_order_cancel.sql | GA-078 seller_orders cancel_reason, cancelled_by, refund_due_inr and cancel_seller_order() (service_role only). Cancel answers 503 until applied | Applied, verified over the API 2026-12-31 (indexes, triggers and policies not readable) |
 | 20270110000001_seller_stock_reservation.sql | GA-078 stock holds for gear orders: seller_orders.stock_state, orders.checkout_key and stock_hold_until, place_gear_order / confirm_gear_order / release_expired_gear_holds (service_role only), trigger that settles stock on ship and cancel. Replaces cancel_seller_order(): run after 20270109000001, and again if that one is re-run | Applied, verified over the API 2026-12-31 (indexes, triggers and policies not readable) |
 | 20270111000001_organiser_documents.sql | Private bucket organiser-documents for verification documents (rows go in the existing organizer_kyc_documents). Upload answers 503 until applied | Applied, verified over the API 2026-12-31 (indexes, triggers and policies not readable) |
+| 20270112000001_design_studio.sql | `design` jsonb on certificate_templates, event_ticket_designs, event_number_schemes. Without it the designers save only colours and wording | Not applied |
 
 Irreversible scripts live in `../manual/` and are never listed here.

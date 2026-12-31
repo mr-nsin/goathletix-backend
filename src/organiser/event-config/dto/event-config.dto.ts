@@ -193,6 +193,7 @@ export class TicketDesignDto {
   @MaxLength(120)
   tagline?: string | null;
   @IsOptional() @IsString() @MaxLength(300) note?: string;
+  @IsOptional() @IsObject() design?: Record<string, unknown>;
 }
 
 export class NumberRangeDto {
@@ -218,6 +219,7 @@ export class NumberSchemeDto {
   @IsOptional() @IsBoolean() showTeam?: boolean;
   @IsOptional() @IsBoolean() showEvent?: boolean;
   @IsOptional() @IsIn(['card', 'large']) cardSize?: string;
+  @IsOptional() @IsObject() design?: Record<string, unknown>;
 }
 
 /** Show a question only when an earlier question has (or lacks) a given answer. Stored in `event_form_fields.show_if`. */

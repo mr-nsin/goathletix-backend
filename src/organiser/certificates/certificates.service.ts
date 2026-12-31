@@ -17,8 +17,12 @@ import {
   UpdateCertificateTemplateDto,
 } from './dto/certificate.dto';
 
-const TEMPLATE_COLUMNS =
-  'id, name, kind, title, body, signatory_name, signatory_role, accent, orientation, logo_path, show_team, show_position, show_result, result_label, applies_to_all_events, is_active, created_at, updated_at, certificate_template_events(event_id)';
+// `*` so the optional `design` column is returned once its SQL is applied, and nothing breaks before that.
+const TEMPLATE_COLUMNS = '*, certificate_template_events(event_id)';
+
+/** PostgREST or Postgres saying a column is not there yet (pending SQL). */
+const missingColumn = (error: DbError | null) =>
+  error?.code === 'PGRST204' || error?.code === '42703';
 const MAX_ISSUE = 5000;
 const CHUNK = 200;
 /** 9 random bytes, hex: the DB default for verification_code. */
@@ -72,28 +76,36 @@ export class CertificatesService {
     if (!allEvents && eventIds.length > 0) {
       await this.assertEvents(organizerId, eventIds);
     }
-    const { data, error } = await this.supabase.client
-      .from('certificate_templates')
-      .insert({
-        organizer_id: organizerId,
-        name: dto.name,
-        kind: dto.kind,
-        title: dto.title,
-        body: dto.body,
-        signatory_name: dto.signatoryName,
-        signatory_role: dto.signatoryRole ?? null,
-        ...(dto.accent ? { accent: dto.accent } : {}),
-        ...(dto.orientation ? { orientation: dto.orientation } : {}),
-        logo_path: dto.logoPath ?? null,
-        show_team: dto.showTeam ?? false,
-        show_position: dto.showPosition ?? false,
-        show_result: dto.showResult ?? false,
-        ...(dto.resultLabel ? { result_label: dto.resultLabel } : {}),
-        applies_to_all_events: allEvents,
-        created_by: userId,
-      })
-      .select('id')
-      .single();
+    const insert = (row: Record<string, unknown>) =>
+      this.supabase.client
+        .from('certificate_templates')
+        .insert(row)
+        .select('id')
+        .single();
+    const row = {
+      organizer_id: organizerId,
+      name: dto.name,
+      kind: dto.kind,
+      title: dto.title,
+      body: dto.body,
+      signatory_name: dto.signatoryName,
+      signatory_role: dto.signatoryRole ?? null,
+      ...(dto.accent ? { accent: dto.accent } : {}),
+      ...(dto.orientation ? { orientation: dto.orientation } : {}),
+      logo_path: dto.logoPath ?? null,
+      show_team: dto.showTeam ?? false,
+      show_position: dto.showPosition ?? false,
+      show_result: dto.showResult ?? false,
+      ...(dto.resultLabel ? { result_label: dto.resultLabel } : {}),
+      applies_to_all_events: allEvents,
+      created_by: userId,
+    };
+    let { data, error } = await insert({
+      ...row,
+      ...(dto.design ? { design: dto.design } : {}),
+    });
+    if (dto.design && missingColumn(error))
+      ({ data, error } = await insert(row));
     if (error) this.fail('create', error);
     const { id } = cast<{ id: string }>(data);
     if (!allEvents && eventIds.length > 0) {
@@ -143,16 +155,23 @@ export class CertificatesService {
       result_label: dto.resultLabel,
       applies_to_all_events: dto.allEvents,
       is_active: dto.isActive,
+      design: dto.design,
     };
     const patch = Object.fromEntries(
       Object.entries(map).filter(([, value]) => value !== undefined),
     );
     if (Object.keys(patch).length > 0) {
-      const { error } = await this.supabase.client
-        .from('certificate_templates')
-        .update(patch)
-        .eq('id', templateId)
-        .eq('organizer_id', organizerId);
+      const save = (row: Record<string, unknown>) =>
+        this.supabase.client
+          .from('certificate_templates')
+          .update(row)
+          .eq('id', templateId)
+          .eq('organizer_id', organizerId);
+      let { error } = await save(patch);
+      if (patch.design && missingColumn(error)) {
+        const { design: _design, ...rest } = patch;
+        error = Object.keys(rest).length ? (await save(rest)).error : null;
+      }
       if (error) this.fail('update', error);
     }
     if (dto.eventIds) await this.syncEvents(templateId, dto.eventIds);
@@ -166,6 +185,31 @@ export class CertificatesService {
       changes: { fields: changed },
     });
     return this.get(organizerId, templateId);
+  }
+
+  /** Only a design that never issued anything can be deleted: issued certificates keep pointing at theirs. */
+  async remove(organizerId: string, userId: string, templateId: string) {
+    await this.get(organizerId, templateId);
+    const { error } = await this.supabase.client
+      .from('certificate_templates')
+      .delete()
+      .eq('id', templateId)
+      .eq('organizer_id', organizerId);
+    if (error?.code === '23503') {
+      throw new ConflictException(
+        'Certificates were already issued from this design, so it cannot be deleted',
+      );
+    }
+    if (error) this.fail('delete', error);
+    await writeAudit(this.supabase, this.logger, {
+      organizerId,
+      actorUserId: userId,
+      action: 'certificate_template.delete',
+      entityType: 'certificate_template',
+      entityId: templateId,
+      summary: 'Certificate template deleted',
+    });
+    return { deleted: true };
   }
 
   async issue(
