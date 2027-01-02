@@ -25,13 +25,15 @@ export const DESIGN_CHOICES: Record<string, readonly string[]> = {
     'ocean',
     'paper',
     'carnival',
+    'brand',
+    'midnight',
   ],
   font: ['modern', 'editorial', 'athletic', 'friendly'],
   radius: ['square', 'soft', 'round'],
   spacing: ['compact', 'cosy', 'airy'],
   card: ['plain', 'framed', 'raised'],
   button: ['pill', 'rounded', 'outline'],
-  surface: ['plain', 'tinted'],
+  surface: ['plain', 'tinted', 'dark'],
   motion: ['calm', 'none'],
 };
 const COLOURS = ['primary', 'accent'];
@@ -52,9 +54,9 @@ const TEXT: Record<string, Record<string, number>> = {
 };
 const LINKS: Record<string, string[]> = { hero: ['image'], video: ['url'] };
 const LAYOUTS: Record<string, readonly string[]> = {
-  hero: ['cover', 'split', 'centered', 'minimal'],
+  hero: ['cover', 'split', 'centered', 'minimal', 'marquee'],
   about: ['split', 'stacked'],
-  upcoming: ['cards', 'list', 'rail'],
+  upcoming: ['cards', 'list', 'rail', 'spotlight'],
   past: ['cards', 'list', 'rail'],
   gallery: ['grid', 'mosaic', 'rail'],
   sponsors: ['grid', 'strip'],

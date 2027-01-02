@@ -107,3 +107,24 @@ describe('publishedOf', () => {
     expect(publishedOf(null)).toBeNull();
   });
 });
+
+describe('the store templates', () => {
+  it('saves the banner header, dark page and bento tiles', () => {
+    const page = cleanStorefront([{ type: 'tiles', layout: 'bento' }], {
+      theme: 'brand',
+      header: 'marquee',
+      surface: 'dark',
+    });
+    expect(page.design).toEqual({
+      theme: 'brand',
+      header: 'marquee',
+      surface: 'dark',
+    });
+    expect(page.sections[0].layout).toBe('bento');
+  });
+  it.each(['midnight', 'bento'])('saves the %s theme', (theme) => {
+    expect(cleanStorefront([{ type: 'hero' }], { theme }).design).toEqual({
+      theme,
+    });
+  });
+});

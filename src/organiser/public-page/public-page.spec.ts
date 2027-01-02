@@ -92,3 +92,26 @@ describe('organiser public page', () => {
     expect(upsert.mock.calls[0][0]).not.toHaveProperty('published');
   });
 });
+
+describe('organiser page templates', () => {
+  it.each(['brand', 'midnight'])('saves the %s theme', (theme) => {
+    expect(
+      cleanPage({ sections: [{ type: 'hero' }], design: { theme } }).design
+        .theme,
+    ).toBe(theme);
+  });
+  it('saves the marquee banner, spotlight events and dark page', () => {
+    const page = cleanPage({
+      sections: [
+        { type: 'hero', layout: 'marquee' },
+        { type: 'upcoming', layout: 'spotlight' },
+      ],
+      design: { surface: 'dark' },
+    });
+    expect(page.sections.map((s) => s.layout)).toEqual([
+      'marquee',
+      'spotlight',
+    ]);
+    expect(page.design.surface).toBe('dark');
+  });
+});

@@ -31,14 +31,24 @@ const MAX_VIDEOS = 6;
 const MAX_TILES = 6;
 
 export const DESIGN_CHOICES: Record<string, readonly string[]> = {
-  theme: ['classic', 'track', 'studio', 'trail', 'pop', 'minimal'],
+  theme: [
+    'classic',
+    'track',
+    'studio',
+    'trail',
+    'pop',
+    'minimal',
+    'brand',
+    'midnight',
+    'bento',
+  ],
   font: ['modern', 'editorial', 'athletic', 'classic'],
   radius: ['square', 'soft', 'round'],
   spacing: ['compact', 'cosy', 'airy'],
-  header: ['bar', 'centered', 'banner'],
+  header: ['bar', 'centered', 'banner', 'marquee'],
   button: ['pill', 'rounded', 'outline'],
   card: ['plain', 'framed', 'raised'],
-  surface: ['plain', 'tinted'],
+  surface: ['plain', 'tinted', 'dark'],
   motion: ['calm', 'none'],
 };
 const COLOURS = ['primary', 'accent'];
@@ -74,7 +84,7 @@ const CHOICES: Record<string, Record<string, readonly string[]>> = {
     height: ['short', 'medium', 'tall'],
   },
   spotlight: { layout: ['left', 'right'] },
-  tiles: { layout: ['mosaic', 'grid', 'circles'] },
+  tiles: { layout: ['mosaic', 'grid', 'circles', 'bento'] },
   videos: { layout: ['grid', 'feature'] },
   row: { layout: ['grid', 'rail'] },
   image: { layout: ['wide', 'left', 'right'] },
